@@ -218,15 +218,22 @@ export function Modal({
   title,
   children,
   close,
+  className = "",
 }: {
   title: string;
   children: ReactNode;
   close: () => void;
+  className?: string;
 }) {
   return (
     <div className="modal-layer">
-      <div className="modal">
-        <button className="modal-close" onClick={close}>
+      <div
+        className={`modal ${className}`.trim()}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+      >
+        <button className="modal-close" onClick={close} aria-label="Close dialog">
           <Icon name="x" />
         </button>
         <h3>{title}</h3>

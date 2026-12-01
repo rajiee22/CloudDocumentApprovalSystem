@@ -1731,9 +1731,130 @@ tbody tr:hover {
   margin-top: 22px;
 }
 
+.modal.signature-modal {
+  max-width: 680px;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+}
+
+.approval-signature-lead {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 11px 0 16px;
+}
+
+.signature-checking {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 120px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.mini-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--line);
+  border-top-color: var(--maroon);
+  border-radius: 50%;
+  animation: signature-spin .7s linear infinite;
+}
+
+@keyframes signature-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.signature-modal .signature-tabs {
+  margin: 0;
+}
+
+.signature-modal .signature-pad,
+.signature-modal .upload-zone {
+  margin: 14px 0;
+  height: 230px;
+}
+
+.signature-modal .signature-pad canvas {
+  height: 135px;
+}
+
+.signature-brush-control {
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 9px;
+  margin-bottom: 8px;
+}
+
+.signature-brush-control input {
+  flex: 1;
+}
+
+.approval-signature-preview {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.approval-signature-preview .preview-sign {
+  height: 110px;
+  margin: 10px 0 12px;
+}
+
+.approval-signature-preview .preview-sign img {
+  max-width: 100%;
+  max-height: 92px;
+  object-fit: contain;
+}
+
+.signature-modal .signature-status {
+  margin-bottom: 0;
+}
+
+.signature-modal .legal-note {
+  margin-top: 12px;
+}
+
+.signature-modal .modal-actions {
+  flex-wrap: wrap;
+}
+
+.signature-modal .modal-actions.compact {
+  margin-top: 10px;
+}
+
+.signature-modal .notification-error {
+  margin-top: 12px;
+}
+
 @media (max-width: 600px) {
   .modal {
     padding: 23px;
+  }
+
+  .modal.signature-modal {
+    padding: 20px;
+    max-height: calc(100vh - 24px);
+  }
+
+  .signature-modal .signature-pad,
+  .signature-modal .upload-zone {
+    height: 210px;
+  }
+
+  .signature-modal .signature-pad canvas {
+    height: 120px;
+  }
+
+  .signature-modal .modal-actions .btn {
+    flex: 1 1 140px;
   }
 }
 

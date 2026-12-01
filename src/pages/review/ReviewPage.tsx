@@ -13,6 +13,7 @@ import {
 
 import { isLoadRevision } from "../../data/initialData"
 import { ApprovalTracker } from "../../components/requests/ApprovalTracker"
+import { ApprovalSignatureDialog } from "../../components/signatures/ApprovalSignatureDialog"
 import {
   mapApprovalHistoryToSignatures,
   mapLoadRevisionToPermit,
@@ -34,12 +35,11 @@ export function GenericReviewPage({
   back,
 }: {
   request: RequestItem
-  finish: (action: Status, reason?: string) => void
+  finish: (action: Status, reason?: string) => Promise<boolean>
   back: () => void
 }) {
-  const [dialog, setDialog] = useState<"approve" | "reject" | "return" | null>(
-    null,
-  )
+  const [dialog, setDialog] = useState<"reject" | "return" | null>(null)
+  const [approvalSignatureOpen, setApprovalSignatureOpen] = useState(false)
 
   const [comment, setComment] = useState("")
 
@@ -312,7 +312,7 @@ export function GenericReviewPage({
             <Button
               variant="success"
               icon="check"
-              onClick={() => setDialog("approve")}
+              onClick={() => setApprovalSignatureOpen(true)}
             >
               Approve
             </Button>
@@ -333,44 +333,31 @@ export function GenericReviewPage({
       {dialog && (
         <Modal
           title={
-            dialog === "approve"
-              ? "Approve this document?"
-              : dialog === "reject"
-                ? "Reject this request?"
-                : "Return for revision?"
+            dialog === "reject"
+              ? "Reject this request?"
+              : "Return for revision?"
           }
           close={() => setDialog(null)}
         >
           <div className={`confirm-icon ${dialog}`}>
-            <Icon
-              name={
-                dialog === "approve"
-                  ? "check"
-                  : dialog === "reject"
-                    ? "x"
-                    : "rotate"
-              }
-            />
+            <Icon name={dialog === "reject" ? "x" : "rotate"} />
           </div>
 
           <p>
-            {dialog === "approve"
-              ? "Your approval will be recorded for the current workflow step and the backend will advance the document."
-              : "Provide a clear reason. The student will receive this message with the status update."}
+            Provide a clear reason. The student will receive this message with
+            the status update.
           </p>
 
-          {dialog !== "approve" && (
-            <textarea
-              rows={4}
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-              placeholder={
-                dialog === "reject"
-                  ? "Reason for rejection…"
-                  : "What should the student revise?"
-              }
-            />
-          )}
+          <textarea
+            rows={4}
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            placeholder={
+              dialog === "reject"
+                ? "Reason for rejection…"
+                : "What should the student revise?"
+            }
+          />
 
           <div className="modal-actions">
             <Button variant="secondary" onClick={() => setDialog(null)}>
@@ -378,29 +365,27 @@ export function GenericReviewPage({
             </Button>
 
             <Button
-              variant={
-                dialog === "approve"
-                  ? "success"
-                  : dialog === "reject"
-                    ? "danger"
-                    : "primary"
-              }
-              disabled={dialog !== "approve" && !comment.trim()}
+              variant={dialog === "reject" ? "danger" : "primary"}
+              disabled={!comment.trim()}
               onClick={() =>
-                finish(
-                  dialog === "approve"
-                    ? "Approved"
-                    : dialog === "reject"
-                      ? "Rejected"
-                      : "Returned for Revision",
+                void finish(
+                  dialog === "reject" ? "Rejected" : "Returned for Revision",
                   comment,
                 )
               }
             >
-              {dialog === "approve" ? "Approve document" : "Confirm decision"}
+              Confirm decision
             </Button>
           </div>
         </Modal>
+      )}
+
+      {approvalSignatureOpen && (
+        <ApprovalSignatureDialog
+          requestId={request.id}
+          onClose={() => setApprovalSignatureOpen(false)}
+          onApprove={() => finish("Approved", "")}
+        />
       )}
     </>
   )
@@ -678,16 +663,19 @@ export function OfficialReviewPage({
   back,
 }: {
   request: RequestItem
-  finish: (action: Status, reason?: string, signatureSlot?: string) => void
+  finish: (
+    action: Status,
+    reason?: string,
+    signatureSlot?: string,
+  ) => Promise<boolean>
   back: () => void
 }) {
   const [details, setDetails] =
     useState<Awaited<ReturnType<typeof getRequestDetailsApi>> | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [dialog, setDialog] = useState<"approve" | "reject" | "return" | null>(
-    null,
-  )
+  const [dialog, setDialog] = useState<"reject" | "return" | null>(null)
+  const [approvalSignatureOpen, setApprovalSignatureOpen] = useState(false)
   const [comment, setComment] = useState("")
 
   useEffect(() => {
@@ -837,7 +825,7 @@ export function OfficialReviewPage({
               <Button
                 variant="success"
                 icon="check"
-                onClick={() => setDialog("approve")}
+                onClick={() => setApprovalSignatureOpen(true)}
               >
                 Approve
               </Button>
@@ -859,44 +847,31 @@ export function OfficialReviewPage({
       {dialog && (
         <Modal
           title={
-            dialog === "approve"
-              ? "Approve this document?"
-              : dialog === "reject"
-                ? "Reject this request?"
-                : "Return for revision?"
+            dialog === "reject"
+              ? "Reject this request?"
+              : "Return for revision?"
           }
           close={() => setDialog(null)}
         >
           <div className={`confirm-icon ${dialog}`}>
-            <Icon
-              name={
-                dialog === "approve"
-                  ? "check"
-                  : dialog === "reject"
-                    ? "x"
-                    : "rotate"
-              }
-            />
+            <Icon name={dialog === "reject" ? "x" : "rotate"} />
           </div>
 
           <p>
-            {dialog === "approve"
-              ? "Your approval will be recorded for the current workflow step and the backend will advance the document."
-              : "Provide a clear reason. The student will receive this message with the status update."}
+            Provide a clear reason. The student will receive this message with
+            the status update.
           </p>
 
-          {dialog !== "approve" && (
-            <textarea
-              rows={4}
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-              placeholder={
-                dialog === "reject"
-                  ? "Reason for rejection…"
-                  : "What should the student revise?"
-              }
-            />
-          )}
+          <textarea
+            rows={4}
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            placeholder={
+              dialog === "reject"
+                ? "Reason for rejection…"
+                : "What should the student revise?"
+            }
+          />
 
           <div className="modal-actions">
             <Button variant="secondary" onClick={() => setDialog(null)}>
@@ -904,29 +879,27 @@ export function OfficialReviewPage({
             </Button>
 
             <Button
-              variant={
-                dialog === "approve"
-                  ? "success"
-                  : dialog === "reject"
-                    ? "danger"
-                    : "primary"
-              }
-              disabled={dialog !== "approve" && !comment.trim()}
+              variant={dialog === "reject" ? "danger" : "primary"}
+              disabled={!comment.trim()}
               onClick={() =>
-                finish(
-                  dialog === "approve"
-                    ? "Approved"
-                    : dialog === "reject"
-                      ? "Rejected"
-                      : "Returned for Revision",
+                void finish(
+                  dialog === "reject" ? "Rejected" : "Returned for Revision",
                   comment,
                 )
               }
             >
-              {dialog === "approve" ? "Approve document" : "Confirm decision"}
+              Confirm decision
             </Button>
           </div>
         </Modal>
+      )}
+
+      {approvalSignatureOpen && (
+        <ApprovalSignatureDialog
+          requestId={request.id}
+          onClose={() => setApprovalSignatureOpen(false)}
+          onApprove={() => finish("Approved", "")}
+        />
       )}
     </>
   )
@@ -938,7 +911,11 @@ export function ReviewPage({
   back,
 }: {
   request: RequestItem
-  finish: (action: Status, reason?: string, signatureSlot?: string) => void
+  finish: (
+    action: Status,
+    reason?: string,
+    signatureSlot?: string,
+  ) => Promise<boolean>
   back: () => void
 }) {
   return isLoadRevision(request.type) ? (

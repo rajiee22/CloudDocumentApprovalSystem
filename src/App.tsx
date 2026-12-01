@@ -529,7 +529,7 @@ export default function App() {
     reason?: string,
     signatureSlot?: string,
   ) {
-    if (!selectedRequest) return
+    if (!selectedRequest) return false
 
     try {
       let successMessage: string
@@ -544,7 +544,7 @@ export default function App() {
         successMessage =
           result?.message || "Request returned for revision successfully."
       } else {
-        return
+        return false
       }
 
       const updatedRequests = await getRequestsApi()
@@ -582,6 +582,7 @@ export default function App() {
       setSelectedRequest(null)
       setPage("requests")
       setFeedback({ tone: "success", message: successMessage })
+      return true
     } catch (error) {
       console.error("Review action failed:", error)
 
@@ -592,6 +593,7 @@ export default function App() {
             ? error.message
             : "Unable to process this request.",
       })
+      return false
     }
   }
 
