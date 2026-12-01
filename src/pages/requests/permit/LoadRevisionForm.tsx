@@ -1,9 +1,19 @@
-import { useState, type FormEvent } from "react";
-import type { LoadRevisionPermit } from "../../../types";
-import { Button, Field, Icon, Modal } from "../../../components/ui";
-import { defaultPermit } from "../../../data/initialData";
-import { SubjectEditor } from "./SubjectEditor";
-import type { AuthenticatedUser } from "../../../lib/auth";
+import { Fragment, useEffect, useState, type FormEvent } from "react"
+import type { LoadRevisionPermit } from "../../../types"
+import { Button, Field, Icon, Modal } from "../../../components/ui"
+import { defaultPermit } from "../../../data/initialData"
+import { SubjectEditor } from "./SubjectEditor"
+import type { AuthenticatedUser } from "../../../lib/auth"
+import {
+  getAcademicOptionsApi,
+  getStudentProfileStatus,
+  type AcademicOptions,
+} from "../../../lib/studentProfile"
+import {
+  useLatestWorkflowAssignments,
+  type AssignmentKey,
+} from "../../../lib/workflowAssignments"
+import { ProfessorPicker } from "./ProfessorPicker"
 
 export function LoadRevisionForm({
   cancel,
@@ -12,14 +22,14 @@ export function LoadRevisionForm({
   isResubmission = false,
   studentProfile,
 }: {
-  cancel: () => void;
-  submit: (permit: LoadRevisionPermit) => void;
-  initialData?: LoadRevisionPermit;
-  isResubmission?: boolean;
-  studentProfile: AuthenticatedUser;
+  cancel: () => void
+  submit: (permit: LoadRevisionPermit) => void
+  initialData?: LoadRevisionPermit
+  isResubmission?: boolean
+  studentProfile: AuthenticatedUser
 }) {
   const [data, setData] = useState<LoadRevisionPermit>(() => {
-    if (initialData) return initialData;
+    if (initialData) return initialData
 
     return {
       ...defaultPermit,
@@ -32,11 +42,23 @@ export function LoadRevisionForm({
       courseYear: [
         studentProfile.program,
         studentProfile.yearLevel
-          ? `${studentProfile.yearLevel}${studentProfile.yearLevel === 1 ? "st" : studentProfile.yearLevel === 2 ? "nd" : studentProfile.yearLevel === 3 ? "rd" : "th"} Year`
+          ? `${studentProfile.yearLevel}${
+              studentProfile.yearLevel === 1
+                ? "st"
+                : studentProfile.yearLevel === 2
+                  ? "nd"
+                  : studentProfile.yearLevel === 3
+                    ? "rd"
+                    : "th"
+            } Year`
           : "",
       ]
         .filter(Boolean)
         .join(" – "),
+      professor: "",
+      professorUserId: null,
+      collegeDean: "",
+      departmentChairperson: "",
       studentSignature: [
         studentProfile.givenName,
         studentProfile.middleName,
@@ -44,17 +66,118 @@ export function LoadRevisionForm({
       ]
         .filter(Boolean)
         .join(" "),
-    };
-  });
-  const [confirm, setConfirm] = useState(false);
-  const [error, setError] = useState("");
-  const set = <K extends keyof LoadRevisionPermit>(
+    }
+  })
+  const [confirm, setConfirm] = useState(false)
+  const [error, setError] = useState("")
+  const profileStatus = getStudentProfileStatus(studentProfile)
+  const assignmentsState = useLatestWorkflowAssignments()
+  const [academicOptions, setAcademicOptions] =
+    useState<AcademicOptions | null>(null)
+  const [professorOptionsError, setProfessorOptionsError] = useState("")
+
+  useEffect(() => {
+    let active = true
+
+    getAcademicOptionsApi()
+      .then((options) => {
+        if (active) setAcademicOptions(options)
+      })
+      .catch(() => {
+        if (active) {
+          setProfessorOptionsError(
+            "Unable to load registered professors. You can still enter a name manually.",
+          )
+        }
+      })
+
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!academicOptions) return
+
+    const dean = academicOptions.deans.find(
+      (option) =>
+        option.college === studentProfile.college &&
+        option.signatory.userId === studentProfile.collegeDeanUserId,
+    )?.signatory.name
+
+    const chairperson = academicOptions.departments.find(
+      (option) =>
+        option.college === studentProfile.college &&
+        option.name === studentProfile.department &&
+        option.chairperson?.userId ===
+          studentProfile.departmentChairpersonUserId,
+    )?.chairperson?.name
+
+    setData((current) =>
+      current.collegeDean === (dean ?? "") &&
+      current.departmentChairperson === (chairperson ?? "")
+        ? current
+        : {
+            ...current,
+            collegeDean: dean ?? "",
+            departmentChairperson: chairperson ?? "",
+          },
+    )
+  }, [
+    academicOptions,
+    studentProfile.college,
+    studentProfile.department,
+    studentProfile.collegeDeanUserId,
+    studentProfile.departmentChairpersonUserId,
+  ])
+
+  const approvalRoles: Array<{
+    key: AssignmentKey
+    label: string
+    step: string
+  }> = [
+    { key: "professor", label: "Professor", step: "Step 1" },
+    { key: "adviser", label: "Academic adviser", step: "Step 2" },
+    { key: "chairperson", label: "Department chairperson", step: "Step 3" },
+    { key: "dean", label: "College dean", step: "Step 4" },
+    { key: "registrar", label: "University registrar", step: "Step 5" },
+  ]
+
+  function assignedName(key: AssignmentKey) {
+    return (
+      assignmentsState.assignments?.roles.find((role) => role.key === key)
+        ?.name ?? null
+    )
+  }
+
+  function approverLabel(key: AssignmentKey) {
+    if (key === "professor") {
+      return data.professor.trim()
+        ? `Entered: ${data.professor.trim()} (${
+            data.professorUserId ? "registered" : "manual"
+          })`
+        : null
+    }
+
+    const name = assignedName(key)
+    return name ? `Registered: ${name}` : null
+  }
+
+  const set = <K extends keyof LoadRevisionPermit,>(
     field: K,
     value: LoadRevisionPermit[K],
-  ) => setData((current) => ({ ...current, [field]: value }));
+  ) => setData((current) => ({ ...current, [field]: value }))
+
   function validate(e: FormEvent) {
-    e.preventDefault();
+    e.preventDefault()
+
+    if (!profileStatus.complete) {
+      setError(profileStatus.message)
+      return
+    }
+
     const required = [
+      data.term,
       data.schoolYear,
       data.familyName,
       data.givenName,
@@ -63,27 +186,55 @@ export function LoadRevisionForm({
       data.college,
       data.department,
       data.courseYear,
+      data.professor,
       data.loadBeforeUnits,
       data.loadBeforeHours,
       data.loadAfterUnits,
       data.loadAfterHours,
       data.studentSignature,
-    ];
-    const invalidRows = [...data.withdraw, ...data.add].some(
-      (row) => !row.course.trim() || !row.title.trim() || !row.units.trim(),
-    );
-    if (
-      required.some((value) => !value.trim()) ||
-      invalidRows ||
-      (!data.conflict && !data.dissolved && !data.otherReason.trim())
-    ) {
-      setError(
-        "Complete all required fields and select or enter at least one reason for revision.",
-      );
-      return;
+    ]
+
+    if (required.some((value) => !String(value).trim())) {
+      setError("Complete all fields marked * before continuing.")
+      return
     }
-    setError("");
-    setConfirm(true);
+
+    const invalidRows = [...data.withdraw, ...data.add].some(
+      (row) =>
+        !row.course.trim() ||
+        !row.title.trim() ||
+        !Number.isFinite(Number(row.units)) ||
+        Number(row.units) <= 0,
+    )
+
+    if (invalidRows) {
+      setError(
+        "Every subject row needs a course, a title, and a positive number of units.",
+      )
+      return
+    }
+
+    const loads = [
+      data.loadBeforeUnits,
+      data.loadBeforeHours,
+      data.loadAfterUnits,
+      data.loadAfterHours,
+    ].map(Number)
+
+    if (loads.some((value) => !Number.isFinite(value) || value < 0)) {
+      setError("Academic load values must be non-negative numbers.")
+      return
+    }
+
+    if (!data.conflict && !data.dissolved && !data.otherReason.trim()) {
+      setError(
+        "Select at least one reason or enter another reason for revision.",
+      )
+      return
+    }
+
+    setError("")
+    setConfirm(true)
   }
   return (
     <>
@@ -104,6 +255,12 @@ export function LoadRevisionForm({
         </p>
       </div>
       <form className="request-form permit-form" onSubmit={validate}>
+        {!profileStatus.complete && (
+          <div className="form-error-banner profile-notice" role="alert">
+            <Icon name="x" size={17} />
+            <span>{profileStatus.message}</span>
+          </div>
+        )}
         <section className="form-section">
           <div className="section-number">1</div>
           <div className="section-body">
@@ -184,25 +341,50 @@ export function LoadRevisionForm({
           <div className="section-body">
             <div className="section-title">
               <h3>Academic information</h3>
-              <p>Provide your current college, department, course, and year.</p>
+              <p>
+                College, department, and course/year come from your student
+                profile. Enter the professor handling the subject; registered
+                accounts appear in the search list. Dean and chairperson names
+                fill only from your saved college and department.
+              </p>
             </div>
             <div className="form-grid">
               <Field label="College / School" required>
-                <input
-                  value={data.college}
-                  onChange={(e) => set("college", e.target.value)}
-                />
+                <input value={data.college} readOnly aria-readonly="true" />
               </Field>
               <Field label="Department" required>
-                <input
-                  value={data.department}
-                  onChange={(e) => set("department", e.target.value)}
-                />
+                <input value={data.department} readOnly aria-readonly="true" />
               </Field>
               <Field label="Course and year" required>
+                <input value={data.courseYear} readOnly aria-readonly="true" />
+              </Field>
+              <Field label="Professor / instructor" required>
+                <ProfessorPicker
+                  value={data.professor}
+                  userId={data.professorUserId}
+                  options={academicOptions?.professors ?? []}
+                  onChange={(name, userId) =>
+                    setData((current) => ({
+                      ...current,
+                      professor: name,
+                      professorUserId: userId,
+                    }))
+                  }
+                />
+                {professorOptionsError && (
+                  <small className="professor-status unregistered">
+                    {professorOptionsError}
+                  </small>
+                )}
+              </Field>
+              <Field label="College dean">
+                <input value={data.collegeDean} readOnly aria-readonly="true" />
+              </Field>
+              <Field label="Department chairperson">
                 <input
-                  value={data.courseYear}
-                  onChange={(e) => set("courseYear", e.target.value)}
+                  value={data.departmentChairperson}
+                  readOnly
+                  aria-readonly="true"
                 />
               </Field>
             </div>
@@ -317,19 +499,23 @@ export function LoadRevisionForm({
           <div className="section-number">8</div>
           <div className="section-body">
             <div className="section-title">
-              <h3>Approval</h3>
+              <h3>Approval routing</h3>
               <p>
-                These designated areas are completed by authorized university
-                personnel after submission.
+                The professor is the name you entered or selected above. The
+                remaining approvers are assigned by the university workflow
+                after you submit.
               </p>
             </div>
             <div className="approval-slots">
-              {["Adviser", "Chairperson", "Dean", "Registrar"].map((role) => (
-                <div key={role}>
+              {approvalRoles.map((role) => (
+                <div key={role.key}>
                   <Icon name="pen" size={16} />
-                  <strong>{role}</strong>
-                  <span>Signature over printed name · Date</span>
-                  <em>Read-only</em>
+                  <strong>{role.label}</strong>
+                  <span className="auto-value">
+                    {approverLabel(role.key) ??
+                      "Backend-assigned after submission"}
+                  </span>
+                  <em>{role.step}</em>
                 </div>
               ))}
             </div>
@@ -351,7 +537,7 @@ export function LoadRevisionForm({
           <Button variant="secondary" onClick={cancel}>
             Cancel
           </Button>
-          <Button type="submit">
+          <Button type="submit" disabled={!profileStatus.complete}>
             Review and submit <Icon name="arrow" size={16} />
           </Button>
         </div>
@@ -385,6 +571,20 @@ export function LoadRevisionForm({
             <strong>
               {data.term}, SY {data.schoolYear}
             </strong>
+            <span>College / department</span>
+            <strong>
+              {data.college || "Not provided"} ·{" "}
+              {data.department || "Not provided"}
+            </strong>
+            {approvalRoles.map((role) => (
+              <Fragment key={role.key}>
+                <span>{role.label}</span>
+                <strong>
+                  {approverLabel(role.key) ??
+                    "Backend-assigned after submission"}
+                </strong>
+              </Fragment>
+            ))}
           </div>
           <div className="modal-actions">
             <Button variant="secondary" onClick={() => setConfirm(false)}>
@@ -397,5 +597,5 @@ export function LoadRevisionForm({
         </Modal>
       )}
     </>
-  );
+  )
 }

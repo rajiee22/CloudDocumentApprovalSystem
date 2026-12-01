@@ -22,3 +22,6 @@ logs/
 
 Codex.md
 .env.local
+backend/secure-storage/
+database/backups/
+diagrams/

@@ -1,164 +1,49 @@
-import { useEffect, useState } from "react";
-import type { RequestItem, Role, LoadRevisionPermit } from "../../types";
-import { Button, Icon, Info, StatusBadge } from "../../components/ui";
-import { defaultPermit } from "../../data/initialData";
+import { useEffect, useState } from "react"
+import type { RequestItem, Role, LoadRevisionPermit } from "../../types"
+import { Button, Icon, Info, StatusBadge } from "../../components/ui"
+import { ApprovalTracker } from "../../components/requests/ApprovalTracker"
+import {
+  mapLoadRevisionToPermit,
+  mapWorkflowToPdfApprovals,
+} from "../../lib/permit"
+import { downloadPermitPdf } from "../../lib/pdfGenerator"
 import {
   getRequestDetailsApi,
   type RequestDetail,
   type LoadRevisionDetails,
   type ShifterApplicationDetails,
   type LeaveOfAbsenceDetails,
-} from "../../lib/requests";
+} from "../../lib/requests"
 
 function formatDate(value: string | null) {
-  if (!value) return "Not available";
+  if (!value) return "Not available"
 
-  const date = new Date(value);
+  const date = new Date(value)
 
-  if (Number.isNaN(date.getTime())) return value;
+  if (Number.isNaN(date.getTime())) return value
 
   return date.toLocaleString(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
-  });
+  })
 }
 
 function formatValue(value: string | number | boolean | null | undefined) {
   if (value === null || value === undefined || value === "") {
-    return "Not provided";
+    return "Not provided"
   }
 
   if (typeof value === "boolean") {
-    return value ? "Yes" : "No";
+    return value ? "Yes" : "No"
   }
 
-  return String(value);
-}
-
-function ApprovalNotice({
-  workflowProgress,
-}: {
-  workflowProgress: NonNullable<RequestDetail["workflowProgress"]>;
-}) {
-  const currentStep = workflowProgress.currentStep;
-
-  return (
-    <aside className="card timeline-card">
-      <h3>Approval progress</h3>
-      <p>Current routing and approval status.</p>
-
-      <div className="approval-progress-summary">
-        <strong>{workflowProgress.progressPercentage}% complete</strong>
-        <span>
-          {workflowProgress.completedSteps} of {workflowProgress.totalSteps}{" "}
-          steps approved
-        </span>
-
-        <div className="approval-progress-track">
-          <div
-            className="approval-progress-fill"
-            style={{
-              width: `${workflowProgress.progressPercentage}%`,
-            }}
-          />
-        </div>
-      </div>
-
-      {currentStep ? (
-        <div className="current-approval">
-          <span className="small">Currently awaiting approval</span>
-          <h4>{currentStep.stepName}</h4>
-
-          {currentStep.approvers.map((approver) => (
-            <div key={approver.userId}>
-              <strong>{approver.name}</strong>
-              <p className="small">{approver.status}</p>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <div className="sequence-note">
-          <Icon name="check-circle" />
-          <p>No approval step is currently pending.</p>
-        </div>
-      )}
-
-      <hr />
-
-      <h4>Approval route</h4>
-
-      <div className="workflow-steps">
-        {workflowProgress.workflowSteps.map((step) => (
-          <div className="workflow-step" key={step.stepId}>
-            <div className="workflow-step-heading">
-              <span className="workflow-step-number">{step.stepOrder}</span>
-
-              <div>
-                <strong>{step.stepName}</strong>
-                <p className="small">{step.roleName}</p>
-              </div>
-
-              <span className={`workflow-status ${step.status.toLowerCase()}`}>
-                {step.status}
-              </span>
-            </div>
-
-            {step.approvers.length > 0 && (
-              <div className="workflow-approvers">
-                {step.approvers.map((approver) => (
-                  <div key={approver.userId}>
-                    <strong>{approver.name}</strong>
-                    <span>{approver.status}</span>
-
-                    {approver.actedAt && (
-                      <p className="small">
-                        Action: {formatDate(approver.actedAt)}
-                      </p>
-                    )}
-
-                    {approver.remarks && (
-                      <p className="small">Remarks: {approver.remarks}</p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-
-      <hr />
-
-      <h4>Workflow information</h4>
-
-      <div className="info-grid">
-        <Info label="Workflow status" value={workflowProgress.workflowStatus} />
-        <Info
-          label="Current cycle"
-          value={String(workflowProgress.cycleNumber)}
-        />
-        <Info label="Started" value={formatDate(workflowProgress.startedAt)} />
-        <Info
-          label="Completed"
-          value={formatDate(workflowProgress.completedAt)}
-        />
-      </div>
-
-      <hr />
-
-      <h4>Need assistance?</h4>
-      <p className="small">
-        Contact the Office of the University Registrar at
-        registrar@msuiit.edu.ph.
-      </p>
-    </aside>
-  );
+  return String(value)
 }
 
 function LoadRevisionInformation({
   details,
 }: {
-  details: LoadRevisionDetails;
+  details: LoadRevisionDetails
 }) {
   return (
     <>
@@ -300,13 +185,13 @@ function LoadRevisionInformation({
         )}
       </section>
     </>
-  );
+  )
 }
 
 function ShifterInformation({
   details,
 }: {
-  details: ShifterApplicationDetails;
+  details: ShifterApplicationDetails
 }) {
   return (
     <section className="card info-card">
@@ -327,50 +212,7 @@ function ShifterInformation({
         <p>{details.reason_for_shifting || "No reason provided."}</p>
       </div>
     </section>
-  );
-}
-
-function mapLoadRevisionToPermit(
-  details: LoadRevisionDetails,
-  student: RequestDetail["student"],
-): LoadRevisionPermit {
-  return {
-    ...defaultPermit,
-    term: details.academic_term as LoadRevisionPermit["term"],
-    schoolYear: details.school_year,
-    familyName: details.family_name || student.familyName || "",
-    givenName: details.given_name || student.givenName || "",
-    middleName: details.middle_name ?? student.middleName ?? "",
-    studentId: details.student_number || student.studentNumber || "",
-    permitDate: details.permit_date?.slice(0, 10) || "",
-    college: details.college || student.college || "",
-    department: details.department || student.department || "",
-    courseYear: details.course_year || "",
-    withdraw: details.subjects
-      .filter((subject) => subject.revision_action === "WITHDRAW")
-      .map((subject) => ({
-        course: subject.course_number_section,
-        title: subject.course_title,
-        units: String(subject.units),
-        closed: false,
-      })),
-    add: details.subjects
-      .filter((subject) => subject.revision_action === "ADD")
-      .map((subject) => ({
-        course: subject.course_number_section,
-        title: subject.course_title,
-        units: String(subject.units),
-        closed: subject.is_closed_subject,
-      })),
-    loadBeforeUnits: String(details.load_before_units ?? ""),
-    loadBeforeHours: String(details.load_before_hours ?? ""),
-    loadAfterUnits: String(details.load_after_units ?? ""),
-    loadAfterHours: String(details.load_after_hours ?? ""),
-    conflict: details.conflict_of_schedule,
-    dissolved: details.subjects_dissolved,
-    otherReason: details.other_reason ?? "",
-    studentSignature: details.student_signature_name || "",
-  };
+  )
 }
 
 function LeaveInformation({ details }: { details: LeaveOfAbsenceDetails }) {
@@ -393,7 +235,7 @@ function LeaveInformation({ details }: { details: LeaveOfAbsenceDetails }) {
         <p>{details.reason_of_absence || "No reason provided."}</p>
       </div>
     </section>
-  );
+  )
 }
 
 export function Detail({
@@ -403,35 +245,34 @@ export function Detail({
   review,
   editRevision,
 }: {
-  request: RequestItem;
-  role: Role;
-  back: () => void;
-  review?: () => void;
+  request: RequestItem
+  role: Role
+  back: () => void
+  review?: () => void
   editRevision?: (
-    data:
-      | LoadRevisionPermit
-      | ShifterApplicationDetails
-      | LeaveOfAbsenceDetails,
+    data: LoadRevisionPermit | ShifterApplicationDetails | LeaveOfAbsenceDetails,
     documentCode: string,
-  ) => void;
+  ) => void
 }) {
-  const [details, setDetails] = useState<RequestDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [details, setDetails] = useState<RequestDetail | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState("")
+  const [downloading, setDownloading] = useState(false)
+  const [downloadError, setDownloadError] = useState("")
 
   useEffect(() => {
-    let cancelled = false;
+    let cancelled = false
 
     async function loadDetails() {
-      setLoading(true);
-      setError("");
-      setDetails(null);
+      setLoading(true)
+      setError("")
+      setDetails(null)
 
       try {
-        const result = await getRequestDetailsApi(request.id);
+        const result = await getRequestDetailsApi(request.id)
 
         if (!cancelled) {
-          setDetails(result);
+          setDetails(result)
         }
       } catch (err) {
         if (!cancelled) {
@@ -439,21 +280,50 @@ export function Detail({
             err instanceof Error
               ? err.message
               : "Unable to load request details.",
-          );
+          )
         }
       } finally {
         if (!cancelled) {
-          setLoading(false);
+          setLoading(false)
         }
       }
     }
 
-    loadDetails();
+    loadDetails()
 
     return () => {
-      cancelled = true;
-    };
-  }, [request.id]);
+      cancelled = true
+    }
+  }, [request.id])
+
+  async function handleDownloadPdf() {
+    if (
+      !details ||
+      details.documentCode !== "LOAD_REVISION" ||
+      !details.details
+    ) {
+      return
+    }
+
+    setDownloading(true)
+    setDownloadError("")
+
+    try {
+      const permit = mapLoadRevisionToPermit(
+        details.details as LoadRevisionDetails,
+        details.student,
+      )
+      const approvals = mapWorkflowToPdfApprovals(details.workflowProgress)
+
+      await downloadPermitPdf(permit, approvals, `${request.id}.pdf`)
+    } catch (err) {
+      setDownloadError(
+        err instanceof Error ? err.message : "Unable to generate PDF.",
+      )
+    } finally {
+      setDownloading(false)
+    }
+  }
 
   return (
     <>
@@ -488,7 +358,7 @@ export function Detail({
             editRevision && (
               <Button
                 onClick={() => {
-                  if (!details.details || !editRevision) return;
+                  if (!details.details || !editRevision) return
 
                   if (details.documentCode === "LOAD_REVISION") {
                     editRevision(
@@ -497,17 +367,17 @@ export function Detail({
                         details.student,
                       ),
                       details.documentCode,
-                    );
+                    )
                   } else if (details.documentCode === "SHIFT_APPLICATION") {
                     editRevision(
                       details.details as ShifterApplicationDetails,
                       details.documentCode,
-                    );
+                    )
                   } else if (details.documentCode === "LEAVE_ABSENCE") {
                     editRevision(
                       details.details as LeaveOfAbsenceDetails,
                       details.documentCode,
-                    );
+                    )
                   }
                 }}
               >
@@ -515,10 +385,22 @@ export function Detail({
               </Button>
             )}
 
-          {request.status === "Completed" && (
-            <Button icon="download" disabled>
-              PDF unavailable
+          {request.status === "Completed" &&
+          details?.documentCode === "LOAD_REVISION" &&
+          details.details ? (
+            <Button
+              icon="download"
+              disabled={downloading}
+              onClick={() => void handleDownloadPdf()}
+            >
+              {downloading ? "Generating..." : "Download PDF"}
             </Button>
+          ) : (
+            request.status === "Completed" && (
+              <Button icon="download" disabled>
+                PDF unavailable
+              </Button>
+            )
           )}
 
           {role === "approver" && request.status === "Pending" && (
@@ -526,6 +408,8 @@ export function Detail({
           )}
         </div>
       </div>
+
+      {downloadError && <p className="error-text">{downloadError}</p>}
 
       {loading && (
         <section className="card">
@@ -540,8 +424,8 @@ export function Detail({
           <Button
             variant="secondary"
             onClick={() => {
-              setError("");
-              setLoading(true);
+              setError("")
+              setLoading(true)
               getRequestDetailsApi(request.id)
                 .then(setDetails)
                 .catch((err) =>
@@ -551,7 +435,7 @@ export function Detail({
                       : "Unable to load request details.",
                   ),
                 )
-                .finally(() => setLoading(false));
+                .finally(() => setLoading(false))
             }}
           >
             Retry
@@ -643,17 +527,10 @@ export function Detail({
               </section>
             </div>
 
-            {details.workflowProgress ? (
-              <ApprovalNotice workflowProgress={details.workflowProgress} />
-            ) : (
-              <aside className="card timeline-card">
-                <h3>Approval progress</h3>
-                <p>Workflow information is not available for this request.</p>
-              </aside>
-            )}
+            <ApprovalTracker progress={details.workflowProgress} />
           </div>
         </>
       )}
     </>
-  );
+  )
 }

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { Page, RequestItem, Status } from "../../types";
 import { Button, Icon, StatusBadge } from "../../components/ui";
 import { RequestTable } from "../../components/requests/RequestTable";
+import { ApprovalTracker } from "../../components/requests/ApprovalTracker";
 import {
   getStudentDashboardApi,
   getApproverDashboardApi,
@@ -312,13 +313,10 @@ export function StudentDashboard({
                 </div>
               </div>
 
-              <div className="mini-timeline">
-                <Step
-                  current
-                  label={dashboard?.activeRequest?.stage ?? "Pending"}
-                  meta="Current recorded status"
-                />
-              </div>
+              <ApprovalTracker
+                referenceNumber={activeRequest.id}
+                compact
+              />
 
               <Button
                 variant="secondary"
@@ -327,11 +325,6 @@ export function StudentDashboard({
               >
                 Track request
               </Button>
-
-              <small className="timeline-note">
-                Detailed approval stages will appear when the approval workflow
-                is implemented.
-              </small>
             </>
           ) : (
             <p>
@@ -575,7 +568,13 @@ export function ApproverDashboard({
         {pendingRequests.length > 0 ? (
           <RequestTable data={pendingRequests} onOpen={open} approver />
         ) : (
-          <p>There are currently no pending document requests.</p>
+          <div className="empty">
+            <Icon name="check" size={28} />
+            <h3>No pending approvals</h3>
+            <p>
+              The backend has not assigned any document awaiting your review.
+            </p>
+          </div>
         )}
       </section>
 

@@ -51,6 +51,99 @@
   margin-top: 0;
 }
 
+.permit-signatories {
+  margin-top: 10px;
+}
+
+.professor-picker {
+  position: relative;
+}
+
+.professor-input-wrap {
+  position: relative;
+}
+
+.professor-input-wrap input {
+  padding-right: 34px;
+}
+
+.professor-input-wrap svg {
+  position: absolute;
+  right: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.professor-options {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  background: #fff;
+  border: 1px solid #d9dde2;
+  border-radius: 8px;
+  box-shadow: 0 12px 30px rgba(22, 28, 36, .14);
+  padding: 5px;
+}
+
+.professor-option {
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  padding: 9px 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.professor-option:hover,
+.professor-option[aria-selected="true"] {
+  background: #f2f4f7;
+}
+
+.professor-option strong,
+.professor-option small {
+  display: block;
+}
+
+.professor-option strong {
+  color: var(--ink);
+  font-size: 11px;
+}
+
+.professor-option small {
+  color: var(--muted);
+  font-size: 9px;
+  margin-top: 3px;
+}
+
+.professor-option.manual {
+  border-top: 1px solid #e5e8ec;
+  border-radius: 0 0 6px 6px;
+  margin-top: 5px;
+  color: var(--maroon);
+}
+
+.professor-empty,
+.professor-status {
+  color: var(--muted);
+  font-size: 10px;
+  margin: 6px 2px 0;
+}
+
+.professor-status.registered {
+  color: #2f7a4f;
+}
+
+.professor-status.unregistered {
+  color: #a15c00;
+}
+
 @media (max-width: 1100px) {
   .form-grid.four-col {
     grid-template-columns: repeat(2,1fr);

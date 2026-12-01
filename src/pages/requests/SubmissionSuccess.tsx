@@ -36,7 +36,7 @@ export function SubmissionSuccess({
         </div>
         <div>
           <span>Submitted</span>
-          <b>May 26, 2025 · 10:42 AM</b>
+          <b>{request.date}</b>
         </div>
       </div>
       <div className="success-actions">

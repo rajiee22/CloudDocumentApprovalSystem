@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState } from "react"
 
-import type { LoadRevisionPermit, RequestItem, Status } from "../../types";
+import type { LoadRevisionPermit, RequestItem, Status } from "../../types"
 
 import {
   Button,
@@ -9,92 +9,102 @@ import {
   Modal,
   PermitSignature,
   StatusBadge,
-} from "../../components/ui";
+} from "../../components/ui"
 
-import { defaultPermit, isLoadRevision } from "../../data/initialData";
+import { isLoadRevision } from "../../data/initialData"
+import { ApprovalTracker } from "../../components/requests/ApprovalTracker"
+import {
+  mapApprovalHistoryToSignatures,
+  mapLoadRevisionToPermit,
+  mapWorkflowToPdfApprovals,
+} from "../../lib/permit"
+import { downloadPermitPdf } from "../../lib/pdfGenerator"
 
 import {
   getRequestDetailsApi,
   type ApprovalHistoryItem,
-} from "../../lib/requests";
+  type LoadRevisionDetails,
+  type ShifterApplicationDetails,
+  type LeaveOfAbsenceDetails,
+} from "../../lib/requests"
 
 export function GenericReviewPage({
   request,
   finish,
   back,
 }: {
-  request: RequestItem;
-  finish: (action: Status, reason?: string) => void;
-  back: () => void;
+  request: RequestItem
+  finish: (action: Status, reason?: string) => void
+  back: () => void
 }) {
   const [dialog, setDialog] = useState<"approve" | "reject" | "return" | null>(
     null,
-  );
+  )
 
-  const [comment, setComment] = useState("");
+  const [comment, setComment] = useState("")
 
   // Approval history state
   const [approvalHistory, setApprovalHistory] = useState<ApprovalHistoryItem[]>(
     [],
-  );
+  )
 
-  const [historyLoading, setHistoryLoading] = useState(true);
-  const [historyError, setHistoryError] = useState(false);
-  const [studentInfo, setStudentInfo] = useState<
-    Awaited<ReturnType<typeof getRequestDetailsApi>>["student"] | null
-  >(null);
+  const [historyLoading, setHistoryLoading] = useState(true)
+  const [historyError, setHistoryError] = useState(false)
+  const [studentInfo, setStudentInfo] =
+    useState<Awaited<ReturnType<typeof getRequestDetailsApi>>["student"] | null>(
+      null,
+    )
 
-  const [requestDetails, setRequestDetails] = useState<Awaited<
-    ReturnType<typeof getRequestDetailsApi>
-  > | null>(null);
+  const [requestDetails, setRequestDetails] =
+    useState<Awaited<ReturnType<typeof getRequestDetailsApi>> | null>(null)
 
   // Fetch approval history for the selected request.
   useEffect(() => {
-    let cancelled = false;
+    let cancelled = false
 
     async function loadApprovalHistory() {
-      setHistoryLoading(true);
-      setHistoryError(false);
+      setHistoryLoading(true)
+      setHistoryError(false)
 
       try {
-        const requestDetails = await getRequestDetailsApi(request.id);
+        const requestDetails = await getRequestDetailsApi(request.id)
 
         if (!cancelled) {
-          setApprovalHistory(requestDetails.approvalHistory ?? []);
-          setStudentInfo(requestDetails.student);
-          setRequestDetails(requestDetails);
+          setApprovalHistory(requestDetails.approvalHistory ?? [])
+          setStudentInfo(requestDetails.student)
+          setRequestDetails(requestDetails)
         }
       } catch (error) {
-        console.error("Unable to load approval history:", error);
+        console.error("Unable to load approval history:", error)
 
         if (!cancelled) {
-          setApprovalHistory([]);
-          setHistoryError(true);
+          setApprovalHistory([])
+          setHistoryError(true)
         }
       } finally {
         if (!cancelled) {
-          setHistoryLoading(false);
+          setHistoryLoading(false)
         }
       }
     }
 
-    loadApprovalHistory();
+    loadApprovalHistory()
 
     return () => {
-      cancelled = true;
-    };
-  }, [request.id]);
+      cancelled = true
+    }
+  }, [request.id])
 
   // Only show actual approval events.
   const approvedEntries = approvalHistory.filter(
     (entry) => entry.action === "Approved",
-  );
+  )
 
   // The API returns history in chronological order.
   const previousApproval =
     approvedEntries.length > 0
       ? approvedEntries[approvedEntries.length - 1]
-      : null;
+      : null
 
   // Generate initials from the approver's name.
   const approvalInitials = previousApproval?.actorName
@@ -106,7 +116,7 @@ export function GenericReviewPage({
         .slice(0, 2)
         .join("")
         .toUpperCase()
-    : "?";
+    : "?"
 
   // Format the approval date.
   const approvalDate = previousApproval?.createdAt
@@ -115,7 +125,20 @@ export function GenericReviewPage({
         day: "numeric",
         year: "numeric",
       })
-    : "";
+    : ""
+
+  const submittedReason =
+    requestDetails?.documentCode === "SHIFT_APPLICATION" &&
+    requestDetails.details
+      ? (requestDetails.details as ShifterApplicationDetails)
+          .reason_for_shifting
+      : requestDetails?.documentCode === "LEAVE_ABSENCE" &&
+          requestDetails.details
+        ? (requestDetails.details as LeaveOfAbsenceDetails).reason_of_absence
+        : requestDetails?.documentCode === "LOAD_REVISION" &&
+            requestDetails.details
+          ? (requestDetails.details as LoadRevisionDetails).other_reason
+          : ""
 
   return (
     <>
@@ -183,7 +206,15 @@ export function GenericReviewPage({
               <span>Year Level</span>
               <b>
                 {studentInfo?.yearLevel
-                  ? `${studentInfo.yearLevel}${Number(studentInfo.yearLevel) === 1 ? "st" : Number(studentInfo.yearLevel) === 2 ? "nd" : Number(studentInfo.yearLevel) === 3 ? "rd" : "th"} Year`
+                  ? `${studentInfo.yearLevel}${
+                      Number(studentInfo.yearLevel) === 1
+                        ? "st"
+                        : Number(studentInfo.yearLevel) === 2
+                          ? "nd"
+                          : Number(studentInfo.yearLevel) === 3
+                            ? "rd"
+                            : "th"
+                    } Year`
                   : "—"}
               </b>
             </div>
@@ -191,8 +222,7 @@ export function GenericReviewPage({
             <div className="paper-block">
               <span>Reason for request</span>
               <p>
-                Adjusting my enrolled subjects to align with the updated
-                prerequisite sequence advised by my program coordinator.
+                {submittedReason || "No reason was provided with this request."}
               </p>
             </div>
 
@@ -205,7 +235,6 @@ export function GenericReviewPage({
               <div>
                 <i />
                 <span>Program Adviser</span>
-                <em>Approved</em>
               </div>
 
               <div>
@@ -270,6 +299,11 @@ export function GenericReviewPage({
             )}
           </div>
 
+          <ApprovalTracker
+            progress={requestDetails?.workflowProgress ?? null}
+            compact
+          />
+
           <div className="action-box">
             <span className="eyebrow">Your decision</span>
 
@@ -280,7 +314,7 @@ export function GenericReviewPage({
               icon="check"
               onClick={() => setDialog("approve")}
             >
-              Approve and sign
+              Approve
             </Button>
 
             <div>
@@ -300,7 +334,7 @@ export function GenericReviewPage({
         <Modal
           title={
             dialog === "approve"
-              ? "Approve and sign document?"
+              ? "Approve this document?"
               : dialog === "reject"
                 ? "Reject this request?"
                 : "Return for revision?"
@@ -321,7 +355,7 @@ export function GenericReviewPage({
 
           <p>
             {dialog === "approve"
-              ? "Your saved e-signature will be applied and the document will move to the next approval stage."
+              ? "Your approval will be recorded for the current workflow step and the backend will advance the document."
               : "Provide a clear reason. The student will receive this message with the status update."}
           </p>
 
@@ -369,16 +403,16 @@ export function GenericReviewPage({
         </Modal>
       )}
     </>
-  );
+  )
 }
 
 export function OfficialPermitPreview({
   permit,
 }: {
-  permit: LoadRevisionPermit;
+  permit: LoadRevisionPermit
 }) {
   const fullName =
-    `${permit.familyName}, ${permit.givenName} ${permit.middleName}`.trim();
+    `${permit.familyName}, ${permit.givenName} ${permit.middleName}`.trim()
 
   return (
     <div className="official-paper">
@@ -453,6 +487,23 @@ export function OfficialPermitPreview({
           <div>
             <small>COURSE & YEAR</small>
             <strong>{permit.courseYear}</strong>
+          </div>
+        </div>
+
+        <div className="permit-columns permit-signatories">
+          <div>
+            <small>PROFESSOR</small>
+            <strong>{permit.professor || "—"}</strong>
+          </div>
+
+          <div>
+            <small>DEPARTMENT CHAIRPERSON</small>
+            <strong>{permit.departmentChairperson || "—"}</strong>
+          </div>
+
+          <div>
+            <small>COLLEGE DEAN</small>
+            <strong>{permit.collegeDean || "—"}</strong>
           </div>
         </div>
       </div>
@@ -586,22 +637,24 @@ export function OfficialPermitPreview({
         <div className="permit-approval">
           <strong>APPROVAL:</strong>
 
-          {["Adviser", "Chairperson", "Dean", "Registrar"].map((role) => (
-            <div className="approval-line" key={role}>
-              <b>{role}</b>
+          {["Professor", "Adviser", "Chairperson", "Dean", "Registrar"].map(
+            (role) => (
+              <div className="approval-line" key={role}>
+                <b>{role}</b>
 
-              <PermitSignature
-                label="Signature over Printed Name"
-                value={permit.signatures[role]}
-              />
+                <PermitSignature
+                  label="Signature over Printed Name"
+                  value={permit.signatures[role]}
+                />
 
-              <span>Date: ____________</span>
+                <span>Date: ____________</span>
 
-              {role === "Adviser" && <span>Assessment Php ____________</span>}
+                {role === "Adviser" && <span>Assessment Php ____________</span>}
 
-              {role === "Chairperson" && <span>O.R. No. ____________</span>}
-            </div>
-          ))}
+                {role === "Chairperson" && <span>O.R. No. ____________</span>}
+              </div>
+            ),
+          )}
         </div>
       </div>
 
@@ -616,7 +669,7 @@ export function OfficialPermitPreview({
         <span>Registrar: registrar@g.msuiit.edu.ph</span>
       </div>
     </div>
-  );
+  )
 }
 
 export function OfficialReviewPage({
@@ -624,38 +677,80 @@ export function OfficialReviewPage({
   finish,
   back,
 }: {
-  request: RequestItem;
-  finish: (action: Status, reason?: string, signatureSlot?: string) => void;
-  back: () => void;
+  request: RequestItem
+  finish: (action: Status, reason?: string, signatureSlot?: string) => void
+  back: () => void
 }) {
-  const permit = request.permit || defaultPermit;
-
-  const signatureSlots = [
-    ...permit.withdraw.flatMap((_, i) => [
-      `Withdraw Controller ${i + 1}`,
-      `Withdraw Professor ${i + 1}`,
-    ]),
-
-    ...permit.add.flatMap((row, i) => [
-      `Add Controller ${i + 1}`,
-      ...(row.closed ? [`Closed Instructor ${i + 1}`] : []),
-    ]),
-
-    "Adviser",
-    "Chairperson",
-    "Dean",
-    "Registrar",
-  ];
-
-  const [slot, setSlot] = useState(
-    signatureSlots.find((name) => !permit.signatures[name]) || "Chairperson",
-  );
-
+  const [details, setDetails] =
+    useState<Awaited<ReturnType<typeof getRequestDetailsApi>> | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
   const [dialog, setDialog] = useState<"approve" | "reject" | "return" | null>(
     null,
-  );
+  )
+  const [comment, setComment] = useState("")
 
-  const [comment, setComment] = useState("");
+  useEffect(() => {
+    let cancelled = false
+
+    async function load() {
+      setLoading(true)
+      setError(null)
+
+      try {
+        const result = await getRequestDetailsApi(request.id)
+
+        if (!cancelled) {
+          setDetails(result)
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Unable to load request details.",
+          )
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false)
+        }
+      }
+    }
+
+    load()
+
+    return () => {
+      cancelled = true
+    }
+  }, [request.id])
+
+  const permit =
+    request.permit ??
+    (details?.documentCode === "LOAD_REVISION" && details.details
+      ? {
+          ...mapLoadRevisionToPermit(
+            details.details as LoadRevisionDetails,
+            details.student,
+          ),
+          signatures: mapApprovalHistoryToSignatures(details.approvalHistory),
+        }
+      : null)
+
+  async function handleDownload() {
+    if (!permit) return
+
+    setError(null)
+    try {
+      const approvals = mapWorkflowToPdfApprovals(
+        details?.workflowProgress ?? null,
+      )
+
+      await downloadPermitPdf(permit, approvals, `${request.id}.pdf`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to generate PDF.")
+    }
+  }
 
   return (
     <>
@@ -675,130 +770,97 @@ export function OfficialReviewPage({
         <StatusBadge status={request.status} />
       </div>
 
-      <div className="review-grid">
-        <section className="document-preview official-preview">
-          <div className="preview-bar">
-            <span>Official template preview · Read-only</span>
-
-            <div>
-              <b>Fit to page</b>
-
-              <button>
-                <Icon name="download" size={16} />
-              </button>
-            </div>
-          </div>
-
-          <OfficialPermitPreview permit={permit} />
+      {loading && !permit && (
+        <section className="card">
+          <p>Loading request details...</p>
         </section>
+      )}
 
-        <aside className="review-panel">
-          <div className="review-tabs">
-            <button className="active">Signatures</button>
-            <button>History</button>
-          </div>
+      {error && !permit && (
+        <section className="card">
+          <h3>Unable to load request</h3>
+          <p>{error}</p>
+        </section>
+      )}
 
-          <div className="review-section">
-            <h3>Submitted information</h3>
+      {permit && (
+        <div className="review-grid">
+          <section className="document-preview official-preview">
+            <div className="preview-bar">
+              <span>Official template preview · Read-only</span>
 
-            <Info label="Student ID" value={permit.studentId} />
+              <div>
+                <b>Fit to page</b>
+                <Button
+                  variant="secondary"
+                  icon="download"
+                  onClick={() => void handleDownload()}
+                >
+                  Download PDF
+                </Button>
+              </div>
+            </div>
 
-            <Info
-              label="Academic term"
-              value={`${permit.term}, SY ${permit.schoolYear}`}
+            <OfficialPermitPreview permit={permit} />
+          </section>
+
+          <aside className="review-panel">
+            <div className="review-tabs">
+              <button className="active">Details</button>
+            </div>
+
+            <div className="review-section">
+              <h3>Submitted information</h3>
+
+              <Info label="Student ID" value={permit.studentId} />
+              <Info label="Student" value={request.student} />
+              <Info
+                label="Academic term"
+                value={`${permit.term}, SY ${permit.schoolYear}`}
+              />
+              <Info label="Course and year" value={permit.courseYear} />
+            </div>
+
+            <ApprovalTracker
+              progress={details?.workflowProgress ?? null}
+              compact
             />
 
-            <Info label="Course and year" value={permit.courseYear} />
+            <div className="action-box">
+              <span className="eyebrow">Your decision</span>
 
-            <Button variant="ghost" icon="mail">
-              Contact student
-            </Button>
-          </div>
+              <p>
+                Approval is recorded against your current workflow step. The
+                backend routes the document to the next designated approver.
+              </p>
 
-          <div className="review-section signature-routing">
-            <h3>Designated signature field</h3>
-
-            <p>
-              Select the field this authorized action applies to. The
-              university-configured routing determines which fields are
-              available.
-            </p>
-
-            <select value={slot} onChange={(e) => setSlot(e.target.value)}>
-              {signatureSlots.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-
-            <div className="slot-status">
-              <Icon
-                name={permit.signatures[slot] ? "check" : "clock"}
-                size={15}
-              />
-
-              <span>
-                {permit.signatures[slot]
-                  ? `Signed by ${permit.signatures[slot]}`
-                  : "Awaiting authorized signature"}
-              </span>
-            </div>
-          </div>
-
-          <div className="review-section">
-            <h3>Signature coverage</h3>
-
-            <div className="coverage-list">
-              {signatureSlots.map((name) => (
-                <div key={name}>
-                  <Icon
-                    name={permit.signatures[name] ? "check" : "clock"}
-                    size={13}
-                  />
-
-                  <span>{name}</span>
-
-                  <b>{permit.signatures[name] ? "Signed" : "Pending"}</b>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="action-box">
-            <span className="eyebrow">Your decision</span>
-
-            <p>
-              Approval places your saved prototype e-signature in the selected
-              designated field. No fixed approval order is assumed.
-            </p>
-
-            <Button
-              variant="success"
-              icon="check"
-              onClick={() => setDialog("approve")}
-            >
-              Approve and sign field
-            </Button>
-
-            <div>
-              <Button variant="secondary" onClick={() => setDialog("return")}>
-                Return for revision
+              <Button
+                variant="success"
+                icon="check"
+                onClick={() => setDialog("approve")}
+              >
+                Approve
               </Button>
 
-              <Button variant="danger" onClick={() => setDialog("reject")}>
-                Reject
-              </Button>
+              <div>
+                <Button variant="secondary" onClick={() => setDialog("return")}>
+                  Return for revision
+                </Button>
+
+                <Button variant="danger" onClick={() => setDialog("reject")}>
+                  Reject
+                </Button>
+              </div>
             </div>
-          </div>
-        </aside>
-      </div>
+          </aside>
+        </div>
+      )}
 
       {dialog && (
         <Modal
           title={
             dialog === "approve"
-              ? `Sign ${slot}?`
+              ? "Approve this document?"
               : dialog === "reject"
                 ? "Reject this request?"
                 : "Return for revision?"
@@ -809,7 +871,7 @@ export function OfficialReviewPage({
             <Icon
               name={
                 dialog === "approve"
-                  ? "pen"
+                  ? "check"
                   : dialog === "reject"
                     ? "x"
                     : "rotate"
@@ -819,7 +881,7 @@ export function OfficialReviewPage({
 
           <p>
             {dialog === "approve"
-              ? `Your saved e-signature will be simulated in the designated “${slot}” field. This does not assume or configure the university's approval order.`
+              ? "Your approval will be recorded for the current workflow step and the backend will advance the document."
               : "Provide a clear reason. The student will receive this message with the status update."}
           </p>
 
@@ -858,17 +920,16 @@ export function OfficialReviewPage({
                       ? "Rejected"
                       : "Returned for Revision",
                   comment,
-                  dialog === "approve" ? slot : undefined,
                 )
               }
             >
-              {dialog === "approve" ? "Place signature" : "Confirm decision"}
+              {dialog === "approve" ? "Approve document" : "Confirm decision"}
             </Button>
           </div>
         </Modal>
       )}
     </>
-  );
+  )
 }
 
 export function ReviewPage({
@@ -876,13 +937,13 @@ export function ReviewPage({
   finish,
   back,
 }: {
-  request: RequestItem;
-  finish: (action: Status, reason?: string, signatureSlot?: string) => void;
-  back: () => void;
+  request: RequestItem
+  finish: (action: Status, reason?: string, signatureSlot?: string) => void
+  back: () => void
 }) {
   return isLoadRevision(request.type) ? (
     <OfficialReviewPage request={request} finish={finish} back={back} />
   ) : (
     <GenericReviewPage request={request} finish={finish} back={back} />
-  );
+  )
 }

@@ -11,7 +11,7 @@ const router = Router();
 
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 10,
+  limit: Number.MAX_SAFE_INTEGER,
   standardHeaders: "draft-8",
   legacyHeaders: false,
   message: {

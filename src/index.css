@@ -1524,6 +1524,98 @@ tbody tr:hover {
   margin-top: 20px;
 }
 
+.field input[readonly] {
+  background: #f4f5f7;
+  color: #5c6570;
+  cursor: default;
+}
+
+.profile-notice {
+  align-items: flex-start;
+  line-height: 1.5;
+  margin-bottom: 14px;
+}
+
+.profile-notice svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.assignment-preview {
+  margin-top: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: white;
+  padding: 14px;
+}
+
+.assignment-preview-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--maroon);
+  font-size: 11px;
+  margin-bottom: 9px;
+}
+
+.assignment-preview p {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.assignment-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  background: var(--red-soft);
+  border: 1px solid #f1c7c7;
+  border-radius: 8px;
+  color: var(--red);
+  font-size: 10px;
+  padding: 9px 11px;
+  margin-bottom: 10px;
+}
+
+.assignment-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 9px;
+  margin: 11px 0;
+}
+
+.assignment-item {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+  background: var(--surface);
+}
+
+.assignment-item span,
+.assignment-item small {
+  display: block;
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.assignment-item .auto-value {
+  display: block;
+  color: var(--ink);
+  font-size: 11px;
+  margin: 5px 0 3px;
+}
+
+.approval-slots .auto-value {
+  color: #737c87;
+  font-size: 8px;
+}
+
+.assignment-limit {
+  border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding-top: 10px;
+}
+
 @media (max-width: 600px) {
   .form-section {
     grid-template-columns: 1fr;
@@ -1532,6 +1624,14 @@ tbody tr:hover {
 
   .form-grid {
     grid-template-columns: 1fr;
+  }
+
+  .assignment-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .form-actions {
+    flex-direction: column-reverse;
   }
 }
 
@@ -2810,6 +2910,31 @@ tbody tr:hover {
   font-size: 11px;
 }
 
+.settings-form {
+  margin-top: 4px;
+}
+
+.settings-form .field-hint {
+  color: var(--muted);
+  display: block;
+  font-size: 10px;
+  margin-top: 6px;
+}
+
+.settings-card .field-error-text,
+.settings-card .field-success-text {
+  font-size: 11px;
+  margin-top: 14px;
+}
+
+.settings-card .field-error-text {
+  color: var(--red);
+}
+
+.settings-card .field-success-text {
+  color: var(--green);
+}
+
 @media (max-width: 1100px) {
   .settings-layout {
     grid-template-columns: 1fr;
@@ -2819,5 +2944,182 @@ tbody tr:hover {
 @media (max-width: 600px) {
   .settings-card .info-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* ==========================================================
+   10. FEEDBACK, LISTS, AND WORKFLOW TRACKING
+   ========================================================== */
+.app-feedback {
+  position: fixed;
+  top: 18px;
+  right: 22px;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--green);
+  border-radius: 10px;
+  background: var(--white);
+  box-shadow: 0 12px 32px rgba(25,30,36,.14);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.app-feedback.success {
+  border-left-color: var(--green);
+  color: var(--green);
+}
+
+.app-feedback.error {
+  border-left-color: var(--red);
+  color: var(--red);
+}
+
+.app-feedback span {
+  flex: 1;
+  color: var(--ink);
+}
+
+.app-feedback button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.list-count {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.row-review {
+  border: 1px solid #ead3dc;
+  background: var(--maroon-soft);
+  color: var(--maroon);
+  border-radius: 7px;
+  padding: 5px 9px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.row-review:hover {
+  background: #f3dde5;
+}
+
+.approval-tracker.compact h3 {
+  font-size: 16px;
+}
+
+.approval-tracker.compact .approval-progress-summary {
+  margin: 12px 0;
+}
+
+.approval-tracker.compact .approval-progress-summary strong {
+  font-size: 15px;
+}
+
+.approval-tracker.compact .workflow-approvers {
+  margin-left: 0;
+}
+
+.current-approver {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 11px;
+}
+
+.current-approver span {
+  color: var(--maroon);
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.tracker-remaining {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.tracker-remaining p {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.tracker-rejection {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.tracker-rejection strong {
+  font-size: 11px;
+}
+
+.tracker-rejection p {
+  margin-top: 5px;
+  color: var(--ink);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.tracker-no-assignee {
+  margin-top: 8px;
+}
+
+.routing-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--blue-soft);
+  color: var(--blue);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.routing-note svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+@media (max-width: 820px) {
+  .app-feedback {
+    top: 12px;
+    right: 12px;
+    left: 12px;
+    max-width: none;
+  }
+
+  .list-toolbar {
+    flex-wrap: wrap;
+    gap: 10px;
   }
 }

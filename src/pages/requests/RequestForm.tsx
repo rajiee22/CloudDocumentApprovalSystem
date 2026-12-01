@@ -69,6 +69,7 @@ export function RequestForm({
       type={type}
       initialData={initialGenericData}
       isResubmission={isResubmission}
+      studentProfile={studentProfile}
       cancel={cancel}
       submit={(data) => {
         if (!data) return;

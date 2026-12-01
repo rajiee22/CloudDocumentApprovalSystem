@@ -1,9 +1,11 @@
 import { useState, type FormEvent } from "react";
 
 import type {
+  AuthenticatedUser,
   ShifterApplicationSubmission,
   LeaveOfAbsenceSubmission,
 } from "../../lib/auth";
+import { getStudentProfileStatus } from "../../lib/studentProfile";
 
 import type {
   ShifterApplicationDetails,
@@ -22,12 +24,14 @@ export function GenericRequestForm({
   submit,
   initialData,
   isResubmission = false,
+  studentProfile,
 }: {
   type: string;
   cancel: () => void;
   submit: (data?: GenericRequestSubmission) => void;
   initialData?: ShifterApplicationDetails | LeaveOfAbsenceDetails;
   isResubmission?: boolean;
+  studentProfile: AuthenticatedUser;
 }) {
   const [reason, setReason] = useState(
     initialData
@@ -56,7 +60,8 @@ export function GenericRequestForm({
   );
 
   const [confirm, setConfirm] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState("");
+  const profileStatus = getStudentProfileStatus(studentProfile);
 
   const isShifter = type === "Shifter's Application Form";
   const isLeave = type === "Leave of Absence Form";
@@ -64,16 +69,21 @@ export function GenericRequestForm({
   function validate(e: FormEvent) {
     e.preventDefault();
 
+    if (!profileStatus.complete) {
+      setError(profileStatus.message);
+      return;
+    }
+
     if (
       !reason.trim() ||
       (isShifter && !intendedProgram.trim()) ||
       (isLeave && !currentAcademicYear.trim())
     ) {
-      setError(true);
+      setError("Complete all fields marked * before continuing.");
       return;
     }
 
-    setError(false);
+    setError("");
     setConfirm(true);
   }
 
@@ -112,6 +122,12 @@ export function GenericRequestForm({
       </div>
 
       <form className="request-form" onSubmit={validate}>
+        {!profileStatus.complete && (
+          <div className="form-error-banner profile-notice" role="alert">
+            <Icon name="x" size={17} />
+            <span>{profileStatus.message}</span>
+          </div>
+        )}
         <section className="form-section">
           <div className="section-number">1</div>
 
@@ -119,9 +135,40 @@ export function GenericRequestForm({
             <div className="section-title">
               <h3>Student information</h3>
               <p>
-                Your identity and academic profile will be retrieved from your
-                authenticated university account.
+                These values come from your authenticated student profile. The
+                backend uses them for approval routing; they cannot be edited in
+                this form.
               </p>
+            </div>
+            <div className="info-grid">
+              <div>
+                <span>Student</span>
+                <strong>
+                  {[studentProfile.givenName, studentProfile.middleName, studentProfile.familyName]
+                    .filter(Boolean)
+                    .join(" ")}
+                </strong>
+              </div>
+              <div>
+                <span>Student number</span>
+                <strong>{studentProfile.studentNumber ?? "Not provided"}</strong>
+              </div>
+              <div>
+                <span>College</span>
+                <strong>{studentProfile.college ?? "Not provided"}</strong>
+              </div>
+              <div>
+                <span>Department</span>
+                <strong>{studentProfile.department ?? "Not provided"}</strong>
+              </div>
+              <div>
+                <span>Program</span>
+                <strong>{studentProfile.program ?? "Not provided"}</strong>
+              </div>
+              <div>
+                <span>Year level</span>
+                <strong>{studentProfile.yearLevel ?? "Not provided"}</strong>
+              </div>
             </div>
           </div>
         </section>
@@ -146,7 +193,7 @@ export function GenericRequestForm({
                     value={intendedProgram}
                     onChange={(e) => {
                       setIntendedProgram(e.target.value);
-                      setError(false);
+                      setError("");
                     }}
                     placeholder="Enter your intended program"
                     maxLength={120}
@@ -162,7 +209,7 @@ export function GenericRequestForm({
                       value={currentAcademicYear}
                       onChange={(e) => {
                         setCurrentAcademicYear(e.target.value);
-                        setError(false);
+                        setError("");
                       }}
                       placeholder="Example: 2026-2027"
                       maxLength={60}
@@ -211,28 +258,30 @@ export function GenericRequestForm({
                 value={reason}
                 onChange={(e) => {
                   setReason(e.target.value);
-                  setError(false);
+                  setError("");
                 }}
                 placeholder="Provide a clear explanation to help approvers review your request…"
                 rows={5}
                 maxLength={5000}
               />
 
-              {error && (
-                <span className="error-text">
-                  Please complete all required fields before continuing.
-                </span>
-              )}
             </Field>
           </div>
         </section>
+
+        {error && (
+          <div className="form-error-banner" role="alert">
+            <Icon name="x" size={17} />
+            <span>{error}</span>
+          </div>
+        )}
 
         <div className="form-actions">
           <Button variant="secondary" onClick={cancel}>
             Cancel
           </Button>
 
-          <Button type="submit">
+          <Button type="submit" disabled={!profileStatus.complete}>
             Review and submit <Icon name="arrow" size={16} />
           </Button>
         </div>
@@ -256,7 +305,17 @@ export function GenericRequestForm({
 
           <div className="modal-summary">
             <span>Student</span>
-            <strong>Authenticated student account</strong>
+            <strong>
+              {[studentProfile.givenName, studentProfile.middleName, studentProfile.familyName]
+                .filter(Boolean)
+                .join(" ")}
+            </strong>
+
+            <span>College / department</span>
+            <strong>
+              {studentProfile.college ?? "Not provided"} ·{" "}
+              {studentProfile.department ?? "Not provided"}
+            </strong>
 
             {isShifter && (
               <>

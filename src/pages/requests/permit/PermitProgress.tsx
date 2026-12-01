@@ -1,5 +1,5 @@
-import type { LoadRevisionPermit } from "../../../types";
-import { Icon } from "../../../components/ui";
+import type { LoadRevisionPermit } from "../../../types"
+import { Icon } from "../../../components/ui"
 
 export function PermitProgress({ permit }: { permit: LoadRevisionPermit }) {
   const slots = [
@@ -11,11 +11,12 @@ export function PermitProgress({ permit }: { permit: LoadRevisionPermit }) {
       `Add Controller ${i + 1}`,
       ...(row.closed ? [`Closed Instructor ${i + 1}`] : []),
     ]),
+    "Professor",
     "Adviser",
     "Chairperson",
     "Dean",
     "Registrar",
-  ];
+  ]
   return (
     <section className="card permit-progress">
       <div>
@@ -42,5 +43,5 @@ export function PermitProgress({ permit }: { permit: LoadRevisionPermit }) {
         ))}
       </div>
     </section>
-  );
+  )
 }

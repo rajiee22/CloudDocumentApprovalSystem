@@ -1,37 +1,54 @@
+import { randomUUID } from "node:crypto"
+import { pool } from "../config/database.js"
+import { getUserSignatureImage } from "./signature.service.js"
+import type { PoolClient } from "pg"
 
-import { randomUUID } from "node:crypto";
-import { pool } from "../config/database.js";
-import type { PoolClient } from "pg";
+async function approvedSignatureDataUrl(
+  userId: string,
+  status: string,
+): Promise<string | null> {
+  if (status !== "Approved") return null
 
+  try {
+    const signature = await getUserSignatureImage(userId)
+
+    if (!signature) return null
+
+    return `data:${signature.mimeType};base64,${signature.image.toString("base64")}`
+  } catch (error) {
+    console.error("Approver signature retrieval failed:", error)
+    return null
+  }
+}
 
 // Create the initial approval assignment for a newly submitted request.
 async function createInitialApprovalWorkflow(
   client: PoolClient,
   data: {
-    requestId: string | number;
-    studentUserId: string;
-    documentTypeId: number;
-    referenceNumber: string;
-    documentName: string;
-    studentName: string;
-  }
+    requestId: string | number
+    studentUserId: string
+    documentTypeId: number
+    referenceNumber: string
+    documentName: string
+    studentName: string
+  },
 ) {
   const assignmentResult = await client.query(
     `
       SELECT
         aw.workflow_id,
         aws.workflow_step_id,
-        sp.adviser_user_id,
-        adviser.email AS adviser_email
+        sp.professor_user_id,
+        professor.email AS professor_email
       FROM public.student_profiles sp
-      JOIN public.app_users adviser
-        ON adviser.user_id = sp.adviser_user_id
-       AND adviser.is_active = TRUE
+      JOIN public.app_users professor
+        ON professor.user_id = sp.professor_user_id
+       AND professor.is_active = TRUE
       JOIN public.user_roles ur
-        ON ur.user_id = adviser.user_id
+        ON ur.user_id = professor.user_id
       JOIN public.roles assigned_role
         ON assigned_role.role_id = ur.role_id
-       AND assigned_role.role_code = 'ADVISER'
+       AND assigned_role.role_code = 'PROFESSOR'
       JOIN public.approval_workflows aw
         ON aw.document_type_id = $2
        AND aw.college_name = sp.college
@@ -42,20 +59,20 @@ async function createInitialApprovalWorkflow(
        AND aws.is_active = TRUE
       JOIN public.roles step_role
         ON step_role.role_id = aws.role_id
-       AND step_role.role_code = 'ADVISER'
+       AND step_role.role_code = 'PROFESSOR'
       WHERE sp.user_id = $1
-      FOR SHARE OF sp, adviser
+      FOR SHARE OF sp, professor
     `,
-    [data.studentUserId, data.documentTypeId]
-  );
+    [data.studentUserId, data.documentTypeId],
+  )
 
   if (assignmentResult.rowCount !== 1) {
     throw new Error(
-      "The initial Academic Adviser assignment could not be resolved. Verify the student's assigned adviser and the active college workflow."
-    );
+      "The initial Professor assignment could not be resolved. Verify the student's assigned professor and the active college workflow.",
+    )
   }
 
-  const assignment = assignmentResult.rows[0];
+  const assignment = assignmentResult.rows[0]
 
   const instanceResult = await client.query(
     `
@@ -69,14 +86,10 @@ async function createInitialApprovalWorkflow(
       VALUES ($1, $2, $3, 1, 'In Progress')
       RETURNING instance_id
     `,
-    [
-      data.requestId,
-      assignment.workflow_id,
-      assignment.workflow_step_id
-    ]
-  );
+    [data.requestId, assignment.workflow_id, assignment.workflow_step_id],
+  )
 
-  const instanceId = instanceResult.rows[0].instance_id;
+  const instanceId = instanceResult.rows[0].instance_id
 
   const approvalResult = await client.query(
     `
@@ -90,14 +103,10 @@ async function createInitialApprovalWorkflow(
       VALUES ($1, $2, 1, $3, 'Pending')
       RETURNING approval_id
     `,
-    [
-      instanceId,
-      assignment.workflow_step_id,
-      assignment.adviser_user_id
-    ]
-  );
+    [instanceId, assignment.workflow_step_id, assignment.professor_user_id],
+  )
 
-  const approvalId = approvalResult.rows[0].approval_id;
+  const approvalId = approvalResult.rows[0].approval_id
 
   await client.query(
     `
@@ -117,9 +126,9 @@ async function createInitialApprovalWorkflow(
       instanceId,
       data.studentUserId,
       assignment.workflow_step_id,
-      `${data.documentName} (${data.referenceNumber}) was submitted.`
-    ]
-  );
+      `${data.documentName} (${data.referenceNumber}) was submitted.`,
+    ],
+  )
 
   await client.query(
     `
@@ -139,9 +148,9 @@ async function createInitialApprovalWorkflow(
       instanceId,
       approvalId,
       assignment.workflow_step_id,
-      `Assigned to the student's Academic Adviser (${assignment.adviser_email}).`
-    ]
-  );
+      `Assigned to the student's Professor (${assignment.professor_email}).`,
+    ],
+  )
 
   await client.query(
     `
@@ -161,22 +170,22 @@ async function createInitialApprovalWorkflow(
       )
     `,
     [
-      assignment.adviser_user_id,
+      assignment.professor_user_id,
       data.requestId,
-      `${data.studentName} submitted ${data.documentName} (${data.referenceNumber}). It is awaiting your review.`
-    ]
-  );
+      `${data.studentName} submitted ${data.documentName} (${data.referenceNumber}). It is awaiting your review.`,
+    ],
+  )
 }
 
 // Notify the student that their submission was received.
 async function createSubmissionNotifications(
   client: PoolClient,
   data: {
-    requestId: string | number;
-    studentUserId: string;
-    referenceNumber: string;
-    documentName: string;
-  }
+    requestId: string | number
+    studentUserId: string
+    referenceNumber: string
+    documentName: string
+  },
 ) {
   await client.query(
     `
@@ -198,52 +207,56 @@ async function createSubmissionNotifications(
     [
       data.studentUserId,
       data.requestId,
-      `${data.documentName} (${data.referenceNumber}) was submitted successfully and is awaiting review.`
-    ]
-  );
+      `${data.documentName} (${data.referenceNumber}) was submitted successfully and is awaiting review.`,
+    ],
+  )
 }
 
 export interface SubjectSubmission {
-  course: string;
-  title: string;
-  units: number;
-  closed?: boolean;
+  course: string
+  title: string
+  units: number
+  closed?: boolean
 }
 
 export interface LoadRevisionSubmission {
-  term: "1st Semester" | "2nd Semester" | "Summer Term";
-  schoolYear: string;
-  permitDate: string;
-  withdraw: SubjectSubmission[];
-  add: SubjectSubmission[];
-  loadBeforeUnits: number;
-  loadBeforeHours: number;
-  loadAfterUnits: number;
-  loadAfterHours: number;
-  conflict: boolean;
-  dissolved: boolean;
-  otherReason: string;
+  term: "1st Semester" | "2nd Semester" | "Summer Term"
+  schoolYear: string
+  permitDate: string
+  professor?: string
+  professorUserId?: string | null
+  collegeDean?: string
+  departmentChairperson?: string
+  withdraw: SubjectSubmission[]
+  add: SubjectSubmission[]
+  loadBeforeUnits: number
+  loadBeforeHours: number
+  loadAfterUnits: number
+  loadAfterHours: number
+  conflict: boolean
+  dissolved: boolean
+  otherReason: string
 }
 
 export interface ShifterApplicationSubmission {
-  intendedProgram: string;
-  reason: string;
+  intendedProgram: string
+  reason: string
 }
 
 export interface LeaveOfAbsenceSubmission {
-  currentAcademicYear: string;
-  semester: string;
-  reason: string;
+  currentAcademicYear: string
+  semester: string
+  reason: string
 }
 
 export async function createLoadRevisionRequest(
   studentUserId: string,
-  data: LoadRevisionSubmission
+  data: LoadRevisionSubmission,
 ) {
-  const client = await pool.connect();
+  const client = await pool.connect()
 
   try {
-    await client.query("BEGIN");
+    await client.query("BEGIN")
 
     // Confirm that the account has an active student profile.
     const studentResult = await client.query(
@@ -265,16 +278,16 @@ export async function createLoadRevisionRequest(
         AND u.is_active = TRUE
       FOR SHARE OF u, sp
       `,
-      [studentUserId]
-    );
+      [studentUserId],
+    )
 
     if (studentResult.rowCount !== 1) {
       throw new Error(
-        "An active student profile is required to submit this request."
-      );
+        "An active student profile is required to submit this request.",
+      )
     }
 
-    const student = studentResult.rows[0];
+    const student = studentResult.rows[0]
 
     // Find the correct active document type.
     const documentTypeResult = await client.query(
@@ -284,27 +297,26 @@ export async function createLoadRevisionRequest(
       WHERE document_code = $1
         AND is_active = TRUE
       `,
-      ["LOAD_REVISION"]
-    );
+      ["LOAD_REVISION"],
+    )
 
     if (documentTypeResult.rowCount !== 1) {
       throw new Error(
-        "The Academic Load Revision Permit document type is unavailable."
-      );
+        "The Academic Load Revision Permit document type is unavailable.",
+      )
     }
 
     // Generate a unique reference number.
-    const year = new Date().getUTCFullYear();
-    const referenceNumber =
-      `IIT-${year}-${randomUUID().slice(0, 8).toUpperCase()}`;
+    const year = new Date().getUTCFullYear()
+    const referenceNumber = `IIT-${year}-${randomUUID().slice(0, 8).toUpperCase()}`
 
     const studentName = [
       student.given_name,
       student.middle_name,
-      student.family_name
+      student.family_name,
     ]
       .filter(Boolean)
-      .join(" ");
+      .join(" ")
 
     // Create the main request.
     const requestResult = await client.query(
@@ -326,11 +338,11 @@ export async function createLoadRevisionRequest(
       [
         referenceNumber,
         documentTypeResult.rows[0].document_type_id,
-        studentUserId
-      ]
-    );
+        studentUserId,
+      ],
+    )
 
-    const request = requestResult.rows[0];
+    const request = requestResult.rows[0]
 
     // Save the permit details.
     await client.query(
@@ -347,6 +359,10 @@ export async function createLoadRevisionRequest(
         college,
         department,
         course_year,
+        professor_name,
+        professor_user_id,
+        college_dean_name,
+        department_chairperson_name,
         load_before_units,
         load_before_hours,
         load_after_units,
@@ -358,7 +374,8 @@ export async function createLoadRevisionRequest(
       )
       VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-        $11, $12, $13, $14, $15, $16, $17, $18, $19
+        $11, $12, $13, $14, $15, $16, $17, $18, $19,
+        $20, $21, $22, $23
       )
       `,
       [
@@ -373,6 +390,10 @@ export async function createLoadRevisionRequest(
         student.college ?? "",
         student.department ?? "",
         `${student.program ?? "Program not specified"} – Year ${student.year_level ?? "N/A"}`,
+        data.professor?.trim() || null,
+        data.professorUserId?.trim() || null,
+        data.collegeDean?.trim() || null,
+        data.departmentChairperson?.trim() || null,
         data.loadBeforeUnits,
         data.loadBeforeHours,
         data.loadAfterUnits,
@@ -380,9 +401,9 @@ export async function createLoadRevisionRequest(
         data.conflict,
         data.dissolved,
         data.otherReason.trim() || null,
-        studentName
-      ]
-    );
+        studentName,
+      ],
+    )
 
     // Save withdrawn subjects.
     for (const subject of data.withdraw) {
@@ -402,9 +423,9 @@ export async function createLoadRevisionRequest(
           request.request_id,
           subject.course.trim(),
           subject.title.trim(),
-          subject.units
-        ]
-      );
+          subject.units,
+        ],
+      )
     }
 
     // Save added subjects.
@@ -426,9 +447,9 @@ export async function createLoadRevisionRequest(
           subject.course.trim(),
           subject.title.trim(),
           subject.units,
-          subject.closed ?? false
-        ]
-      );
+          subject.closed ?? false,
+        ],
+      )
     }
 
     await createInitialApprovalWorkflow(client, {
@@ -437,41 +458,41 @@ export async function createLoadRevisionRequest(
       documentTypeId: documentTypeResult.rows[0].document_type_id,
       referenceNumber: request.reference_number,
       documentName: "Academic Load Revision Permit",
-      studentName
-    });
+      studentName,
+    })
 
     await createSubmissionNotifications(client, {
       requestId: request.request_id,
       studentUserId,
       referenceNumber: request.reference_number,
-      documentName: "Academic Load Revision Permit"
-    });
+      documentName: "Academic Load Revision Permit",
+    })
 
-    await client.query("COMMIT");
+    await client.query("COMMIT")
 
     return {
       id: request.request_id.toString(),
       referenceNumber: request.reference_number,
       status: request.status,
       submittedAt: request.submitted_at,
-      student: studentName
-    };
+      student: studentName,
+    }
   } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
+    await client.query("ROLLBACK")
+    throw error
   } finally {
-    client.release();
+    client.release()
   }
 }
 
 export async function createShifterApplicationRequest(
   studentUserId: string,
-  data: ShifterApplicationSubmission
+  data: ShifterApplicationSubmission,
 ) {
-  const client = await pool.connect();
+  const client = await pool.connect()
 
   try {
-    await client.query("BEGIN");
+    await client.query("BEGIN")
 
     // Retrieve the authenticated student's profile.
     const studentResult = await client.query(
@@ -489,40 +510,37 @@ export async function createShifterApplicationRequest(
         AND u.is_active = TRUE
       FOR SHARE OF u, sp
       `,
-      [studentUserId]
-    );
+      [studentUserId],
+    )
 
     if (studentResult.rowCount !== 1) {
       throw new Error(
-        "An active student profile is required to submit this request."
-      );
+        "An active student profile is required to submit this request.",
+      )
     }
 
-    const student = studentResult.rows[0];
+    const student = studentResult.rows[0]
 
     // The student's current program must exist in their profile.
     if (!student.program?.trim()) {
       throw new Error(
-        "Your current program is missing from your student profile."
-      );
+        "Your current program is missing from your student profile.",
+      )
     }
 
-    const intendedProgram = data.intendedProgram.trim();
-    const reason = data.reason.trim();
+    const intendedProgram = data.intendedProgram.trim()
+    const reason = data.reason.trim()
 
     if (!intendedProgram || !reason) {
-      throw new Error(
-        "Intended program and reason for shifting are required."
-      );
+      throw new Error("Intended program and reason for shifting are required.")
     }
 
     if (
-      student.program.trim().toLowerCase() ===
-      intendedProgram.toLowerCase()
+      student.program.trim().toLowerCase() === intendedProgram.toLowerCase()
     ) {
       throw new Error(
-        "Your intended program must be different from your current program."
-      );
+        "Your intended program must be different from your current program.",
+      )
     }
 
     // Find the active Shifter's Application document type.
@@ -533,27 +551,26 @@ export async function createShifterApplicationRequest(
       WHERE document_code = $1
         AND is_active = TRUE
       `,
-      ["SHIFT_APPLICATION"]
-    );
+      ["SHIFT_APPLICATION"],
+    )
 
     if (documentTypeResult.rowCount !== 1) {
       throw new Error(
-        "The Shifter's Application Form document type is unavailable."
-      );
+        "The Shifter's Application Form document type is unavailable.",
+      )
     }
 
     // Generate a unique reference number.
-    const year = new Date().getUTCFullYear();
-    const referenceNumber =
-      `IIT-${year}-${randomUUID().slice(0, 8).toUpperCase()}`;
+    const year = new Date().getUTCFullYear()
+    const referenceNumber = `IIT-${year}-${randomUUID().slice(0, 8).toUpperCase()}`
 
     const studentName = [
       student.given_name,
       student.middle_name,
-      student.family_name
+      student.family_name,
     ]
       .filter(Boolean)
-      .join(" ");
+      .join(" ")
 
     // Create the main document request.
     const requestResult = await client.query(
@@ -575,11 +592,11 @@ export async function createShifterApplicationRequest(
       [
         referenceNumber,
         documentTypeResult.rows[0].document_type_id,
-        studentUserId
-      ]
-    );
+        studentUserId,
+      ],
+    )
 
-    const request = requestResult.rows[0];
+    const request = requestResult.rows[0]
 
     // Save the Shifter's Application details.
     await client.query(
@@ -592,13 +609,8 @@ export async function createShifterApplicationRequest(
       )
       VALUES ($1, $2, $3, $4)
       `,
-      [
-        request.request_id,
-        student.program.trim(),
-        intendedProgram,
-        reason
-      ]
-    );
+      [request.request_id, student.program.trim(), intendedProgram, reason],
+    )
 
     await createInitialApprovalWorkflow(client, {
       requestId: request.request_id,
@@ -606,41 +618,41 @@ export async function createShifterApplicationRequest(
       documentTypeId: documentTypeResult.rows[0].document_type_id,
       referenceNumber: request.reference_number,
       documentName: "Shifter's Application Form",
-      studentName
-    });
+      studentName,
+    })
 
     await createSubmissionNotifications(client, {
       requestId: request.request_id,
       studentUserId,
       referenceNumber: request.reference_number,
-      documentName: "Shifter's Application Form"
-    });
+      documentName: "Shifter's Application Form",
+    })
 
-    await client.query("COMMIT");
+    await client.query("COMMIT")
 
     return {
       id: request.request_id.toString(),
       referenceNumber: request.reference_number,
       status: request.status,
       submittedAt: request.submitted_at,
-      student: studentName
-    };
+      student: studentName,
+    }
   } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
+    await client.query("ROLLBACK")
+    throw error
   } finally {
-    client.release();
+    client.release()
   }
 }
 
 export async function createLeaveOfAbsenceRequest(
   studentUserId: string,
-  data: LeaveOfAbsenceSubmission
+  data: LeaveOfAbsenceSubmission,
 ) {
-  const client = await pool.connect();
+  const client = await pool.connect()
 
   try {
-    await client.query("BEGIN");
+    await client.query("BEGIN")
 
     // Retrieve the authenticated student's profile.
     const studentResult = await client.query(
@@ -657,34 +669,34 @@ export async function createLeaveOfAbsenceRequest(
         AND u.is_active = TRUE
       FOR SHARE OF u, sp
       `,
-      [studentUserId]
-    );
+      [studentUserId],
+    )
 
     if (studentResult.rowCount !== 1) {
       throw new Error(
-        "An active student profile is required to submit this request."
-      );
+        "An active student profile is required to submit this request.",
+      )
     }
 
-    const student = studentResult.rows[0];
+    const student = studentResult.rows[0]
 
     // Validate the submitted information.
-    const currentAcademicYear = data.currentAcademicYear.trim();
-    const semester = data.semester.trim();
-    const reason = data.reason.trim();
+    const currentAcademicYear = data.currentAcademicYear.trim()
+    const semester = data.semester.trim()
+    const reason = data.reason.trim()
 
     if (!currentAcademicYear || !semester || !reason) {
       throw new Error(
-        "Academic year, semester, and reason for absence are required."
-      );
+        "Academic year, semester, and reason for absence are required.",
+      )
     }
 
     if (currentAcademicYear.length > 60) {
-      throw new Error("Academic year must not exceed 60 characters.");
+      throw new Error("Academic year must not exceed 60 characters.")
     }
 
     if (semester.length > 60) {
-      throw new Error("Semester must not exceed 60 characters.");
+      throw new Error("Semester must not exceed 60 characters.")
     }
 
     // Find the active Leave of Absence document type.
@@ -695,27 +707,24 @@ export async function createLeaveOfAbsenceRequest(
       WHERE document_code = $1
         AND is_active = TRUE
       `,
-      ["LEAVE_ABSENCE"]
-    );
+      ["LEAVE_ABSENCE"],
+    )
 
     if (documentTypeResult.rowCount !== 1) {
-      throw new Error(
-        "The Leave of Absence Form document type is unavailable."
-      );
+      throw new Error("The Leave of Absence Form document type is unavailable.")
     }
 
     // Generate a unique reference number.
-    const year = new Date().getUTCFullYear();
-    const referenceNumber =
-      `IIT-${year}-${randomUUID().slice(0, 8).toUpperCase()}`;
+    const year = new Date().getUTCFullYear()
+    const referenceNumber = `IIT-${year}-${randomUUID().slice(0, 8).toUpperCase()}`
 
     const studentName = [
       student.given_name,
       student.middle_name,
-      student.family_name
+      student.family_name,
     ]
       .filter(Boolean)
-      .join(" ");
+      .join(" ")
 
     // Create the main document request.
     const requestResult = await client.query(
@@ -737,11 +746,11 @@ export async function createLeaveOfAbsenceRequest(
       [
         referenceNumber,
         documentTypeResult.rows[0].document_type_id,
-        studentUserId
-      ]
-    );
+        studentUserId,
+      ],
+    )
 
-    const request = requestResult.rows[0];
+    const request = requestResult.rows[0]
 
     // Save the Leave of Absence details.
     await client.query(
@@ -754,13 +763,8 @@ export async function createLeaveOfAbsenceRequest(
       )
       VALUES ($1, $2, $3, $4)
       `,
-      [
-        request.request_id,
-        currentAcademicYear,
-        semester,
-        reason
-      ]
-    );
+      [request.request_id, currentAcademicYear, semester, reason],
+    )
 
     await createInitialApprovalWorkflow(client, {
       requestId: request.request_id,
@@ -768,37 +772,34 @@ export async function createLeaveOfAbsenceRequest(
       documentTypeId: documentTypeResult.rows[0].document_type_id,
       referenceNumber: request.reference_number,
       documentName: "Leave of Absence Form",
-      studentName
-    });
+      studentName,
+    })
 
     await createSubmissionNotifications(client, {
       requestId: request.request_id,
       studentUserId,
       referenceNumber: request.reference_number,
-      documentName: "Leave of Absence Form"
-    });
+      documentName: "Leave of Absence Form",
+    })
 
-    await client.query("COMMIT");
+    await client.query("COMMIT")
 
     return {
       id: request.request_id.toString(),
       referenceNumber: request.reference_number,
       status: request.status,
       submittedAt: request.submitted_at,
-      student: studentName
-    };
+      student: studentName,
+    }
   } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
+    await client.query("ROLLBACK")
+    throw error
   } finally {
-    client.release();
+    client.release()
   }
 }
 
-export async function getRequests(
-  userId: string,
-  isStudent: boolean
-) {
+export async function getRequests(userId: string, isStudent: boolean) {
   const result = await pool.query(
     `
     SELECT
@@ -840,29 +841,27 @@ export async function getRequests(
       )
     ORDER BY dr.submitted_at DESC
     `,
-    [userId, isStudent]
-  );
+    [userId, isStudent],
+  )
 
   return result.rows.map((row) => ({
     id: row.reference_number,
     type: row.document_name,
-    student: [
-      row.given_name,
-      row.middle_name,
-      row.family_name
-    ].filter(Boolean).join(" "),
+    student: [row.given_name, row.middle_name, row.family_name]
+      .filter(Boolean)
+      .join(" "),
     date: row.submitted_at
       ? new Date(row.submitted_at).toLocaleDateString()
       : "",
     stage: "Awaiting review",
-    status: row.status
-  }));
+    status: row.status,
+  }))
 }
 
 export async function getRequestDetails(
   referenceNumber: string,
   userId: string,
-  isStudent: boolean
+  isStudent: boolean,
 ) {
   // Retrieve the main request and verify ownership for students.
   const requestResult = await pool.query(
@@ -909,14 +908,14 @@ export async function getRequestDetails(
         )
       )
     `,
-    [referenceNumber, userId, isStudent]
-  );
+    [referenceNumber, userId, isStudent],
+  )
 
   if (requestResult.rowCount !== 1) {
-    return null;
+    return null
   }
 
-  const request = requestResult.rows[0];
+  const request = requestResult.rows[0]
 
   // Retrieve the approval history for this request.
   const historyResult = await pool.query(
@@ -962,8 +961,8 @@ export async function getRequestDetails(
 
     ORDER BY h.created_at ASC, h.history_id ASC
     `,
-    [request.request_id]
-  );
+    [request.request_id],
+  )
 
   const approvalHistory = historyResult.rows.map((row) => ({
     historyId: row.history_id.toString(),
@@ -972,8 +971,8 @@ export async function getRequestDetails(
     actorName: row.actor_name,
     actorRole: row.actor_role,
     remarks: row.remarks,
-    createdAt: row.created_at
-  }));
+    createdAt: row.created_at,
+  }))
 
   // Retrieve the latest approval workflow instance for this request.
   const workflowInstanceResult = await pool.query(
@@ -991,13 +990,13 @@ export async function getRequestDetails(
     ORDER BY dai.started_at DESC, dai.instance_id DESC
     LIMIT 1
     `,
-    [request.request_id]
-  );
+    [request.request_id],
+  )
 
-  let workflowProgress = null;
+  let workflowProgress = null
 
   if (workflowInstanceResult.rowCount === 1) {
-    const instance = workflowInstanceResult.rows[0];
+    const instance = workflowInstanceResult.rows[0]
 
     // Retrieve configured workflow steps and their current-cycle assignments.
     const workflowStepsResult = await pool.query(
@@ -1006,6 +1005,7 @@ export async function getRequestDetails(
         aws.workflow_step_id,
         aws.step_order,
         aws.step_name,
+        r.role_code,
         r.role_name,
 
         COALESCE(
@@ -1046,59 +1046,73 @@ export async function getRequestDetails(
         AND aws.is_active = TRUE
       ORDER BY aws.step_order ASC
       `,
-      [
-        instance.instance_id,
-        instance.cycle_number,
-        instance.workflow_id
-      ]
-    );
+      [instance.instance_id, instance.cycle_number, instance.workflow_id],
+    )
 
-    const workflowSteps = workflowStepsResult.rows.map((row) => {
-      const approvers = row.approvers ?? [];
+    const workflowSteps = await Promise.all(
+      workflowStepsResult.rows.map(async (row) => {
+        const approvers = await Promise.all(
+          (row.approvers ?? []).map(
+            async (approver: {
+              userId: string
+              name: string | null
+              status: string
+              assignedAt: string | null
+              actedAt: string | null
+              remarks: string | null
+            }) => ({
+              ...approver,
+              signatureDataUrl: await approvedSignatureDataUrl(
+                approver.userId,
+                approver.status,
+              ),
+            }),
+          ),
+        )
 
-      const hasRejectedApprover = approvers.some(
-        (approver: { status: string }) =>
-          approver.status === "Rejected"
-      );
+        const hasRejectedApprover = approvers.some(
+          (approver: { status: string }) => approver.status === "Rejected",
+        )
 
-      const allApproved =
-        approvers.length > 0 &&
-        approvers.every(
-          (approver: { status: string }) =>
-            approver.status === "Approved"
-        );
+        const allApproved =
+          approvers.length > 0 &&
+          approvers.every(
+            (approver: { status: string }) => approver.status === "Approved",
+          )
 
-      let stepStatus = "Pending";
+        let stepStatus = "Pending"
 
-      if (hasRejectedApprover) {
-        stepStatus = "Rejected";
-      } else if (allApproved) {
-        stepStatus = "Approved";
-      } else if (
-        row.workflow_step_id.toString() ===
-        instance.current_step_id?.toString()
-      ) {
-        stepStatus = "Current";
-      }
+        if (hasRejectedApprover) {
+          stepStatus = "Rejected"
+        } else if (allApproved) {
+          stepStatus = "Approved"
+        } else if (
+          row.workflow_step_id.toString() ===
+          instance.current_step_id?.toString()
+        ) {
+          stepStatus = "Current"
+        }
 
-      return {
-        stepId: row.workflow_step_id.toString(),
-        stepOrder: row.step_order,
-        stepName: row.step_name,
-        roleName: row.role_name,
-        status: stepStatus,
-        approvers
-      };
-    });
+        return {
+          stepId: row.workflow_step_id.toString(),
+          stepOrder: row.step_order,
+          stepName: row.step_name,
+          roleCode: row.role_code,
+          roleName: row.role_name,
+          status: stepStatus,
+          approvers,
+        }
+      }),
+    )
 
     const completedSteps = workflowSteps.filter(
-      (step) => step.status === "Approved"
-    ).length;
+      (step) => step.status === "Approved",
+    ).length
 
-    const currentStep = workflowSteps.find(
-      (step) =>
-        step.stepId === instance.current_step_id?.toString()
-    ) ?? null;
+    const currentStep =
+      workflowSteps.find(
+        (step) => step.stepId === instance.current_step_id?.toString(),
+      ) ?? null
 
     workflowProgress = {
       instanceId: instance.instance_id.toString(),
@@ -1110,15 +1124,14 @@ export async function getRequestDetails(
       workflowSteps,
       completedSteps,
       totalSteps: workflowSteps.length,
-      progressPercentage: workflowSteps.length > 0
-        ? Math.round(
-            (completedSteps / workflowSteps.length) * 100
-          )
-        : 0
-    };
+      progressPercentage:
+        workflowSteps.length > 0
+          ? Math.round((completedSteps / workflowSteps.length) * 100)
+          : 0,
+    }
   }
 
-  let details: Record<string, unknown> | null = null;
+  let details: Record<string, unknown> | null = null
 
   // Retrieve the details belonging to the document type.
   switch (request.document_code) {
@@ -1136,6 +1149,10 @@ export async function getRequestDetails(
           college,
           department,
           course_year,
+          professor_name,
+          professor_user_id::text AS professor_user_id,
+          college_dean_name,
+          department_chairperson_name,
           load_before_units,
           load_before_hours,
           load_after_units,
@@ -1147,8 +1164,8 @@ export async function getRequestDetails(
         FROM public.load_revision_details
         WHERE request_id = $1
         `,
-        [request.request_id]
-      );
+        [request.request_id],
+      )
 
       const subjectsResult = await pool.query(
         `
@@ -1163,15 +1180,15 @@ export async function getRequestDetails(
         WHERE request_id = $1
         ORDER BY subject_id ASC
         `,
-        [request.request_id]
-      );
+        [request.request_id],
+      )
 
       details = {
         ...(detailsResult.rows[0] ?? {}),
-        subjects: subjectsResult.rows
-      };
+        subjects: subjectsResult.rows,
+      }
 
-      break;
+      break
     }
 
     case "SHIFT_APPLICATION": {
@@ -1184,11 +1201,11 @@ export async function getRequestDetails(
         FROM public.shifter_application_details
         WHERE request_id = $1
         `,
-        [request.request_id]
-      );
+        [request.request_id],
+      )
 
-      details = detailsResult.rows[0] ?? null;
-      break;
+      details = detailsResult.rows[0] ?? null
+      break
     }
 
     case "LEAVE_ABSENCE": {
@@ -1201,17 +1218,15 @@ export async function getRequestDetails(
         FROM public.leave_of_absence_details
         WHERE request_id = $1
         `,
-        [request.request_id]
-      );
+        [request.request_id],
+      )
 
-      details = detailsResult.rows[0] ?? null;
-      break;
+      details = detailsResult.rows[0] ?? null
+      break
     }
 
     default:
-      throw new Error(
-        `Unsupported document type: ${request.document_code}`
-      );
+      throw new Error(`Unsupported document type: ${request.document_code}`)
   }
 
   return {
@@ -1228,33 +1243,31 @@ export async function getRequestDetails(
       givenName: request.given_name,
       middleName: request.middle_name,
       familyName: request.family_name,
-      fullName: [
-        request.given_name,
-        request.middle_name,
-        request.family_name
-      ].filter(Boolean).join(" "),
+      fullName: [request.given_name, request.middle_name, request.family_name]
+        .filter(Boolean)
+        .join(" "),
       email: request.email,
       studentNumber: request.student_number,
       college: request.profile_college,
       department: request.profile_department,
       program: request.profile_program,
-      yearLevel: request.year_level
+      yearLevel: request.year_level,
     },
 
     details,
     approvalHistory,
-    workflowProgress
-  };
+    workflowProgress,
+  }
 }
 
 export async function approveRequest(
   referenceNumber: string,
-  approverUserId: string
+  approverUserId: string,
 ) {
-  const client = await pool.connect();
+  const client = await pool.connect()
 
   try {
-    await client.query("BEGIN");
+    await client.query("BEGIN")
 
     // Lock the request, workflow instance, and current approval.
     const currentResult = await client.query(
@@ -1302,22 +1315,17 @@ export async function approveRequest(
 
       FOR UPDATE OF dr, dai, da
       `,
-      [referenceNumber]
-    );
+      [referenceNumber],
+    )
 
     if (currentResult.rowCount !== 1) {
-      throw new Error("Request not found.");
+      throw new Error("Request not found.")
     }
 
-    const current = currentResult.rows[0];
+    const current = currentResult.rows[0]
 
-    if (
-      current.assigned_approver_user_id.toString() !==
-      approverUserId
-    ) {
-      throw new Error(
-        "You are not assigned to approve this request."
-      );
+    if (current.assigned_approver_user_id.toString() !== approverUserId) {
+      throw new Error("You are not assigned to approve this request.")
     }
 
     if (
@@ -1325,9 +1333,7 @@ export async function approveRequest(
       current.instance_status !== "In Progress" ||
       current.request_status !== "Pending"
     ) {
-      throw new Error(
-        "This request cannot be approved in its current state."
-      );
+      throw new Error("This request cannot be approved in its current state.")
     }
 
     // Verify that the assigned account is still active.
@@ -1338,13 +1344,11 @@ export async function approveRequest(
       WHERE user_id = $1
         AND is_active = TRUE
       `,
-      [approverUserId]
-    );
+      [approverUserId],
+    )
 
     if (activeApproverResult.rowCount !== 1) {
-      throw new Error(
-        "You are not assigned to approve this request."
-      );
+      throw new Error("You are not assigned to approve this request.")
     }
 
     // Find the next active workflow stage.
@@ -1364,8 +1368,8 @@ export async function approveRequest(
       ORDER BY aws.step_order ASC
       LIMIT 1
       `,
-      [current.workflow_id, current.step_order]
-    );
+      [current.workflow_id, current.step_order],
+    )
 
     // Mark the current approval as approved.
     await client.query(
@@ -1377,8 +1381,8 @@ export async function approveRequest(
       WHERE approval_id = $1
         AND status = 'Pending'
       `,
-      [current.approval_id]
-    );
+      [current.approval_id],
+    )
 
     if (nextStepResult.rowCount === 0) {
       // No further stage: this is the final approval.
@@ -1391,8 +1395,8 @@ export async function approveRequest(
           completed_at = NOW()
         WHERE instance_id = $1
         `,
-        [current.instance_id]
-      );
+        [current.instance_id],
+      )
 
       await client.query(
         `
@@ -1402,8 +1406,8 @@ export async function approveRequest(
           completed_at = NOW()
         WHERE request_id = $1
         `,
-        [current.request_id]
-      );
+        [current.request_id],
+      )
 
       await client.query(
         `
@@ -1425,9 +1429,9 @@ export async function approveRequest(
           approverUserId,
           current.current_step_id,
           current.cycle_number,
-          `${current.step_name} approved the request.`
-        ]
-      );
+          `${current.step_name} approved the request.`,
+        ],
+      )
 
       await client.query(
         `
@@ -1448,9 +1452,9 @@ export async function approveRequest(
           approverUserId,
           current.current_step_id,
           current.cycle_number,
-          "All approval stages have been completed."
-        ]
-      );
+          "All approval stages have been completed.",
+        ],
+      )
 
       await client.query(
         `
@@ -1472,28 +1476,50 @@ export async function approveRequest(
         [
           current.student_user_id,
           current.request_id,
-          `Your document request (${current.reference_number}) has been fully approved.`
-        ]
-      );
+          `Your document request (${current.reference_number}) has been fully approved.`,
+        ],
+      )
 
-      await client.query("COMMIT");
+      await client.query("COMMIT")
 
       return {
         message: "Request approved. All workflow stages are complete.",
         request: {
           referenceNumber: current.reference_number,
           status: "Completed",
-          currentStage: null
-        }
-      };
+          currentStage: null,
+        },
+      }
     }
 
-    const nextStep = nextStepResult.rows[0];
+    const nextStep = nextStepResult.rows[0]
 
     // Resolve the next approver using their role and personnel profile.
-    let nextApproverResult;
+    let nextApproverResult
 
     switch (nextStep.role_code) {
+      case "PROFESSOR": {
+        nextApproverResult = await client.query(
+          `
+          SELECT
+            u.user_id,
+            u.email
+          FROM public.student_profiles sp
+          JOIN public.app_users u
+            ON u.user_id = sp.professor_user_id
+           AND u.is_active = TRUE
+          JOIN public.user_roles ur
+            ON ur.user_id = u.user_id
+          JOIN public.roles r
+            ON r.role_id = ur.role_id
+           AND r.role_code = 'PROFESSOR'
+          WHERE sp.user_id = $1
+          `,
+          [current.student_user_id],
+        )
+        break
+      }
+
       case "ADVISER": {
         nextApproverResult = await client.query(
           `
@@ -1511,9 +1537,9 @@ export async function approveRequest(
            AND r.role_code = 'ADVISER'
           WHERE sp.user_id = $1
           `,
-          [current.student_user_id]
-        );
-        break;
+          [current.student_user_id],
+        )
+        break
       }
 
       case "CHAIRPERSON": {
@@ -1534,9 +1560,9 @@ export async function approveRequest(
           WHERE pp.college = $1
             AND pp.department = $2
           `,
-          [current.college, current.department]
-        );
-        break;
+          [current.college, current.department],
+        )
+        break
       }
 
       case "DEAN": {
@@ -1556,9 +1582,9 @@ export async function approveRequest(
            AND r.role_code = 'DEAN'
           WHERE pp.college = $1
           `,
-          [current.college]
-        );
-        break;
+          [current.college],
+        )
+        break
       }
 
       case "REGISTRAR": {
@@ -1574,24 +1600,22 @@ export async function approveRequest(
             ON r.role_id = ur.role_id
            AND r.role_code = 'REGISTRAR'
           WHERE u.is_active = TRUE
-          `
-        );
-        break;
+          `,
+        )
+        break
       }
 
       default:
-        throw new Error(
-          `Unsupported workflow role: ${nextStep.role_code}`
-        );
+        throw new Error(`Unsupported workflow role: ${nextStep.role_code}`)
     }
 
     if (nextApproverResult.rowCount !== 1) {
       throw new Error(
-        `The next approver could not be resolved for workflow role ${nextStep.role_code}.`
-      );
+        `The next approver could not be resolved for workflow role ${nextStep.role_code}.`,
+      )
     }
 
-    const nextApprover = nextApproverResult.rows[0];
+    const nextApprover = nextApproverResult.rows[0]
 
     // Create the next pending approval.
     const nextApprovalResult = await client.query(
@@ -1610,11 +1634,11 @@ export async function approveRequest(
         current.instance_id,
         nextStep.workflow_step_id,
         current.cycle_number,
-        nextApprover.user_id
-      ]
-    );
+        nextApprover.user_id,
+      ],
+    )
 
-    const nextApprovalId = nextApprovalResult.rows[0].approval_id;
+    const nextApprovalId = nextApprovalResult.rows[0].approval_id
 
     // Move the workflow to the next stage.
     await client.query(
@@ -1623,11 +1647,8 @@ export async function approveRequest(
       SET current_step_id = $1
       WHERE instance_id = $2
       `,
-      [
-        nextStep.workflow_step_id,
-        current.instance_id
-      ]
-    );
+      [nextStep.workflow_step_id, current.instance_id],
+    )
 
     // Record the current approval.
     await client.query(
@@ -1651,9 +1672,9 @@ export async function approveRequest(
         current.current_step_id,
         nextStep.workflow_step_id,
         current.cycle_number,
-        `${current.step_name} approved the request.`
-      ]
-    );
+        `${current.step_name} approved the request.`,
+      ],
+    )
 
     // Record the next assignment.
     await client.query(
@@ -1676,9 +1697,9 @@ export async function approveRequest(
         current.current_step_id,
         nextStep.workflow_step_id,
         current.cycle_number,
-        `Assigned to ${nextStep.step_name} (${nextApprover.email}).`
-      ]
-    );
+        `Assigned to ${nextStep.step_name} (${nextApprover.email}).`,
+      ],
+    )
 
     // Notify the newly assigned approver.
     await client.query(
@@ -1701,47 +1722,46 @@ export async function approveRequest(
       [
         nextApprover.user_id,
         current.request_id,
-        `Request ${current.reference_number} has been approved by ${current.step_name} and is awaiting your review.`
-      ]
-    );
+        `Request ${current.reference_number} has been approved by ${current.step_name} and is awaiting your review.`,
+      ],
+    )
 
-    await client.query("COMMIT");
+    await client.query("COMMIT")
 
     return {
       message: `Request approved and forwarded to ${nextStep.step_name}.`,
       request: {
         referenceNumber: current.reference_number,
         status: "Pending",
-        currentStage: nextStep.step_name
-      }
-    };
+        currentStage: nextStep.step_name,
+      },
+    }
   } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
+    await client.query("ROLLBACK")
+    throw error
   } finally {
-    client.release();
+    client.release()
   }
 }
 
-
-type ReviewDecision = "Rejected" | "Returned for Revision";
+type ReviewDecision = "Rejected" | "Returned for Revision"
 
 async function processReviewDecision(
   referenceNumber: string,
   approverUserId: string,
   decision: ReviewDecision,
-  remarks: string
+  remarks: string,
 ) {
-  const cleanRemarks = remarks.trim();
+  const cleanRemarks = remarks.trim()
 
   if (!cleanRemarks) {
-    throw new Error("Remarks are required for this action.");
+    throw new Error("Remarks are required for this action.")
   }
 
-  const client = await pool.connect();
+  const client = await pool.connect()
 
   try {
-    await client.query("BEGIN");
+    await client.query("BEGIN")
 
     const currentResult = await client.query(
       `
@@ -1779,21 +1799,17 @@ async function processReviewDecision(
 
       FOR UPDATE OF dr, dai, da
       `,
-      [referenceNumber]
-    );
+      [referenceNumber],
+    )
 
     if (currentResult.rowCount !== 1) {
-      throw new Error("Request not found or has no active approval.");
+      throw new Error("Request not found or has no active approval.")
     }
 
-    const current = currentResult.rows[0];
+    const current = currentResult.rows[0]
 
-    if (
-      current.assigned_approver_user_id.toString() !== approverUserId
-    ) {
-      throw new Error(
-        "You are not assigned to review this request."
-      );
+    if (current.assigned_approver_user_id.toString() !== approverUserId) {
+      throw new Error("You are not assigned to review this request.")
     }
 
     if (
@@ -1801,9 +1817,7 @@ async function processReviewDecision(
       current.instance_status !== "In Progress" ||
       current.request_status !== "Pending"
     ) {
-      throw new Error(
-        "This request cannot be processed in its current state."
-      );
+      throw new Error("This request cannot be processed in its current state.")
     }
 
     const activeApproverResult = await client.query(
@@ -1813,22 +1827,18 @@ async function processReviewDecision(
       WHERE user_id = $1
         AND is_active = TRUE
       `,
-      [approverUserId]
-    );
+      [approverUserId],
+    )
 
     if (activeApproverResult.rowCount !== 1) {
-      throw new Error("Your approver account is inactive.");
+      throw new Error("Your approver account is inactive.")
     }
 
     const approvalStatus =
-      decision === "Rejected"
-        ? "Rejected"
-        : "Returned for Revision";
+      decision === "Rejected" ? "Rejected" : "Returned for Revision"
 
     const instanceStatus =
-      decision === "Rejected"
-        ? "Rejected"
-        : "Revision Required";
+      decision === "Rejected" ? "Rejected" : "Revision Required"
 
     await client.query(
       `
@@ -1840,12 +1850,8 @@ async function processReviewDecision(
       WHERE approval_id = $3
         AND status = 'Pending'
       `,
-      [
-        approvalStatus,
-        cleanRemarks,
-        current.approval_id
-      ]
-    );
+      [approvalStatus, cleanRemarks, current.approval_id],
+    )
 
     await client.query(
       `
@@ -1856,8 +1862,8 @@ async function processReviewDecision(
         completed_at = NOW()
       WHERE instance_id = $2
       `,
-      [instanceStatus, current.instance_id]
-    );
+      [instanceStatus, current.instance_id],
+    )
 
     await client.query(
       `
@@ -1867,8 +1873,8 @@ async function processReviewDecision(
         completed_at = NOW()
       WHERE request_id = $2
       `,
-      [decision, current.request_id]
-    );
+      [decision, current.request_id],
+    )
 
     await client.query(
       `
@@ -1891,11 +1897,11 @@ async function processReviewDecision(
         decision,
         current.current_step_id,
         current.cycle_number,
-        cleanRemarks
-      ]
-    );
+        cleanRemarks,
+      ],
+    )
 
-    const isRejected = decision === "Rejected";
+    const isRejected = decision === "Rejected"
 
     await client.query(
       `
@@ -1917,11 +1923,11 @@ async function processReviewDecision(
           : "Document returned for revision",
         isRejected
           ? `Your request (${current.reference_number}) was rejected. Remarks: ${cleanRemarks}`
-          : `Your request (${current.reference_number}) was returned for revision. Please review the remarks and resubmit it. Remarks: ${cleanRemarks}`
-      ]
-    );
+          : `Your request (${current.reference_number}) was returned for revision. Please review the remarks and resubmit it. Remarks: ${cleanRemarks}`,
+      ],
+    )
 
-    await client.query("COMMIT");
+    await client.query("COMMIT")
 
     return {
       message: isRejected
@@ -1930,52 +1936,52 @@ async function processReviewDecision(
       request: {
         referenceNumber: current.reference_number,
         status: decision,
-        currentStage: null
-      }
-    };
+        currentStage: null,
+      },
+    }
   } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
+    await client.query("ROLLBACK")
+    throw error
   } finally {
-    client.release();
+    client.release()
   }
 }
 
 export async function rejectRequest(
   referenceNumber: string,
   approverUserId: string,
-  remarks: string
+  remarks: string,
 ) {
   return processReviewDecision(
     referenceNumber,
     approverUserId,
     "Rejected",
-    remarks
-  );
+    remarks,
+  )
 }
 
 export async function returnRequestForRevision(
   referenceNumber: string,
   approverUserId: string,
-  remarks: string
+  remarks: string,
 ) {
   return processReviewDecision(
     referenceNumber,
     approverUserId,
     "Returned for Revision",
-    remarks
-  );
+    remarks,
+  )
 }
 
 export async function resubmitLoadRevisionRequest(
   referenceNumber: string,
   studentUserId: string,
-  data: LoadRevisionSubmission
+  data: LoadRevisionSubmission,
 ) {
-  const client = await pool.connect();
+  const client = await pool.connect()
 
   try {
-    await client.query("BEGIN");
+    await client.query("BEGIN")
 
     // Lock and retrieve the student's original request and approval instance.
     const requestResult = await client.query(
@@ -1989,7 +1995,7 @@ export async function resubmitLoadRevisionRequest(
         dai.current_step_id,
         dai.cycle_number,
         dai.status AS instance_status,
-        sp.adviser_user_id,
+        sp.professor_user_id,
         u.given_name,
         u.middle_name,
         u.family_name
@@ -2008,14 +2014,14 @@ export async function resubmitLoadRevisionRequest(
         AND u.is_active = TRUE
       FOR UPDATE OF dr, dai
       `,
-      [referenceNumber, studentUserId]
-    );
+      [referenceNumber, studentUserId],
+    )
 
     if (requestResult.rowCount !== 1) {
-      throw new Error("Request not found.");
+      throw new Error("Request not found.")
     }
 
-    const request = requestResult.rows[0];
+    const request = requestResult.rows[0]
 
     // Only requests returned for revision may be resubmitted.
     if (
@@ -2023,62 +2029,62 @@ export async function resubmitLoadRevisionRequest(
       request.instance_status !== "Revision Required"
     ) {
       throw new Error(
-        "This request is not currently eligible for resubmission."
-      );
+        "This request is not currently eligible for resubmission.",
+      )
     }
 
-    if (!request.adviser_user_id) {
-      throw new Error(
-        "The student's assigned Academic Adviser could not be found."
-      );
+    if (!request.professor_user_id) {
+      throw new Error("The student's assigned Professor could not be found.")
     }
 
-    // Resolve the first Adviser step using the existing workflow.
+    // Resolve the first Professor step using the existing workflow.
     // This follows the same role and assignment pattern as
     // createInitialApprovalWorkflow().
     const assignmentResult = await client.query(
       `
       SELECT
         aws.workflow_step_id,
-        sp.adviser_user_id,
-        adviser.email AS adviser_email
+        sp.professor_user_id,
+        professor.email AS professor_email
       FROM public.student_profiles sp
-      JOIN public.app_users adviser
-        ON adviser.user_id = sp.adviser_user_id
-       AND adviser.is_active = TRUE
+      JOIN public.app_users professor
+        ON professor.user_id = sp.professor_user_id
+       AND professor.is_active = TRUE
       JOIN public.user_roles ur
-        ON ur.user_id = adviser.user_id
+        ON ur.user_id = professor.user_id
       JOIN public.roles assigned_role
         ON assigned_role.role_id = ur.role_id
-       AND assigned_role.role_code = 'ADVISER'
+       AND assigned_role.role_code = 'PROFESSOR'
       JOIN public.approval_workflow_steps aws
         ON aws.workflow_id = $2
        AND aws.step_order = 1
        AND aws.is_active = TRUE
       JOIN public.roles step_role
         ON step_role.role_id = aws.role_id
-       AND step_role.role_code = 'ADVISER'
+       AND step_role.role_code = 'PROFESSOR'
       WHERE sp.user_id = $1
-      FOR SHARE OF sp, adviser
+      FOR SHARE OF sp, professor
       `,
-      [studentUserId, request.workflow_id]
-    );
+      [studentUserId, request.workflow_id],
+    )
 
     if (assignmentResult.rowCount !== 1) {
       throw new Error(
-        "The initial Academic Adviser assignment could not be resolved. Verify the student's assigned adviser and the active college workflow."
-      );
+        "The initial Professor assignment could not be resolved. Verify the student's assigned professor and the active college workflow.",
+      )
     }
 
-    const assignment = assignmentResult.rows[0];
+    const assignment = assignmentResult.rows[0]
 
     const studentName = [
       request.given_name,
       request.middle_name,
-      request.family_name
-    ].filter(Boolean).join(" ");
+      request.family_name,
+    ]
+      .filter(Boolean)
+      .join(" ")
 
-    const nextCycle = Number(request.cycle_number) + 1;
+    const nextCycle = Number(request.cycle_number) + 1
 
     // Update the original permit details.
     const detailsResult = await client.query(
@@ -2088,14 +2094,18 @@ export async function resubmitLoadRevisionRequest(
         academic_term = $2,
         school_year = $3,
         permit_date = $4,
-        load_before_units = $5,
-        load_before_hours = $6,
-        load_after_units = $7,
-        load_after_hours = $8,
-        conflict_of_schedule = $9,
-        subjects_dissolved = $10,
-        other_reason = $11,
-        student_signature_name = $12
+        professor_name = $5,
+        professor_user_id = $6,
+        college_dean_name = $7,
+        department_chairperson_name = $8,
+        load_before_units = $9,
+        load_before_hours = $10,
+        load_after_units = $11,
+        load_after_hours = $12,
+        conflict_of_schedule = $13,
+        subjects_dissolved = $14,
+        other_reason = $15,
+        student_signature_name = $16
       WHERE request_id = $1
       `,
       [
@@ -2103,6 +2113,10 @@ export async function resubmitLoadRevisionRequest(
         data.term,
         data.schoolYear,
         data.permitDate,
+        data.professor?.trim() || null,
+        data.professorUserId?.trim() || null,
+        data.collegeDean?.trim() || null,
+        data.departmentChairperson?.trim() || null,
         data.loadBeforeUnits,
         data.loadBeforeHours,
         data.loadAfterUnits,
@@ -2110,14 +2124,14 @@ export async function resubmitLoadRevisionRequest(
         data.conflict,
         data.dissolved,
         data.otherReason.trim() || null,
-        studentName
-      ]
-    );
+        studentName,
+      ],
+    )
 
     if (detailsResult.rowCount !== 1) {
       throw new Error(
-        "The original Academic Load Revision Permit details could not be found."
-      );
+        "The original Academic Load Revision Permit details could not be found.",
+      )
     }
 
     // Replace the original subject entries with the revised entries.
@@ -2126,8 +2140,8 @@ export async function resubmitLoadRevisionRequest(
       DELETE FROM public.load_revision_subjects
       WHERE request_id = $1
       `,
-      [request.request_id]
-    );
+      [request.request_id],
+    )
 
     // Save withdrawn subjects.
     for (const subject of data.withdraw) {
@@ -2147,9 +2161,9 @@ export async function resubmitLoadRevisionRequest(
           request.request_id,
           subject.course.trim(),
           subject.title.trim(),
-          subject.units
-        ]
-      );
+          subject.units,
+        ],
+      )
     }
 
     // Save added subjects.
@@ -2171,9 +2185,9 @@ export async function resubmitLoadRevisionRequest(
           subject.course.trim(),
           subject.title.trim(),
           subject.units,
-          subject.closed ?? false
-        ]
-      );
+          subject.closed ?? false,
+        ],
+      )
     }
 
     // Create a new Pending approval for the Adviser in this cycle.
@@ -2193,11 +2207,11 @@ export async function resubmitLoadRevisionRequest(
         request.instance_id,
         assignment.workflow_step_id,
         nextCycle,
-        assignment.adviser_user_id
-      ]
-    );
+        assignment.professor_user_id,
+      ],
+    )
 
-    const approvalId = approvalResult.rows[0].approval_id;
+    const approvalId = approvalResult.rows[0].approval_id
 
     // Reopen the existing approval instance.
     await client.query(
@@ -2211,12 +2225,8 @@ export async function resubmitLoadRevisionRequest(
         completed_at = NULL
       WHERE instance_id = $3
       `,
-      [
-        assignment.workflow_step_id,
-        nextCycle,
-        request.instance_id
-      ]
-    );
+      [assignment.workflow_step_id, nextCycle, request.instance_id],
+    )
 
     // Return the original request to Pending.
     await client.query(
@@ -2228,8 +2238,8 @@ export async function resubmitLoadRevisionRequest(
         completed_at = NULL
       WHERE request_id = $1
       `,
-      [request.request_id]
-    );
+      [request.request_id],
+    )
 
     // Record the student's resubmission.
     await client.query(
@@ -2251,9 +2261,9 @@ export async function resubmitLoadRevisionRequest(
         studentUserId,
         assignment.workflow_step_id,
         nextCycle,
-        "Student resubmitted the revised Academic Load Revision Permit."
-      ]
-    );
+        "Student resubmitted the revised Academic Load Revision Permit.",
+      ],
+    )
 
     // Record the new Adviser assignment.
     await client.query(
@@ -2275,9 +2285,9 @@ export async function resubmitLoadRevisionRequest(
         approvalId,
         assignment.workflow_step_id,
         nextCycle,
-        `Assigned to the student's Academic Adviser (${assignment.adviser_email}).`
-      ]
-    );
+        `Assigned to the student's Professor (${assignment.professor_email}).`,
+      ],
+    )
 
     // Notify the Adviser.
     await client.query(
@@ -2292,12 +2302,12 @@ export async function resubmitLoadRevisionRequest(
       VALUES ($1, $2, 'new_request', $3, $4)
       `,
       [
-        assignment.adviser_user_id,
+        assignment.professor_user_id,
         request.request_id,
         "Revised document awaiting your review",
-        `${studentName} resubmitted Academic Load Revision Permit (${request.reference_number}). It is awaiting your review.`
-      ]
-    );
+        `${studentName} resubmitted Academic Load Revision Permit (${request.reference_number}). It is awaiting your review.`,
+      ],
+    )
 
     // Notify the student.
     await client.query(
@@ -2315,11 +2325,11 @@ export async function resubmitLoadRevisionRequest(
         studentUserId,
         request.request_id,
         "Revised document submitted successfully",
-        `Your revised Academic Load Revision Permit (${request.reference_number}) was submitted successfully and is awaiting review.`
-      ]
-    );
+        `Your revised Academic Load Revision Permit (${request.reference_number}) was submitted successfully and is awaiting review.`,
+      ],
+    )
 
-    await client.query("COMMIT");
+    await client.query("COMMIT")
 
     return {
       id: request.request_id.toString(),
@@ -2327,25 +2337,25 @@ export async function resubmitLoadRevisionRequest(
       status: "Pending",
       cycleNumber: nextCycle,
       message: "Academic Load Revision Permit resubmitted successfully.",
-      student: studentName
-    };
+      student: studentName,
+    }
   } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
+    await client.query("ROLLBACK")
+    throw error
   } finally {
-    client.release();
+    client.release()
   }
 }
 
 export async function resubmitShifterApplicationRequest(
   referenceNumber: string,
   studentUserId: string,
-  data: ShifterApplicationSubmission
+  data: ShifterApplicationSubmission,
 ) {
-  const client = await pool.connect();
+  const client = await pool.connect()
 
   try {
-    await client.query("BEGIN");
+    await client.query("BEGIN")
 
     // Retrieve and lock the original request.
     const requestResult = await client.query(
@@ -2358,7 +2368,7 @@ export async function resubmitShifterApplicationRequest(
         dai.workflow_id,
         dai.cycle_number,
         dai.status AS instance_status,
-        sp.adviser_user_id,
+        sp.professor_user_id,
         sp.program AS current_program,
         u.given_name,
         u.middle_name,
@@ -2378,92 +2388,87 @@ export async function resubmitShifterApplicationRequest(
         AND u.is_active = TRUE
       FOR UPDATE OF dr, dai
       `,
-      [referenceNumber, studentUserId]
-    );
+      [referenceNumber, studentUserId],
+    )
 
     if (requestResult.rowCount !== 1) {
-      throw new Error("Shifter's Application request not found.");
+      throw new Error("Shifter's Application request not found.")
     }
 
-    const request = requestResult.rows[0];
+    const request = requestResult.rows[0]
 
     if (
       request.request_status !== "Returned for Revision" ||
       request.instance_status !== "Revision Required"
     ) {
       throw new Error(
-        "This request is not currently eligible for resubmission."
-      );
+        "This request is not currently eligible for resubmission.",
+      )
     }
 
-    if (!request.adviser_user_id) {
-      throw new Error(
-        "The student's assigned Academic Adviser could not be found."
-      );
+    if (!request.professor_user_id) {
+      throw new Error("The student's assigned Professor could not be found.")
     }
 
-    const intendedProgram = data.intendedProgram.trim();
-    const reason = data.reason.trim();
+    const intendedProgram = data.intendedProgram.trim()
+    const reason = data.reason.trim()
 
     if (!intendedProgram || !reason) {
-      throw new Error(
-        "Intended program and reason for shifting are required."
-      );
+      throw new Error("Intended program and reason for shifting are required.")
     }
 
     if (
-      intendedProgram.toLowerCase() ===
-      request.current_program.toLowerCase()
+      intendedProgram.toLowerCase() === request.current_program.toLowerCase()
     ) {
       throw new Error(
-        "The intended program must be different from the current program."
-      );
+        "The intended program must be different from the current program.",
+      )
     }
 
-    // Resolve the first Adviser step in the original workflow.
+    // Resolve the first Professor step in the original workflow.
     const assignmentResult = await client.query(
       `
       SELECT
         aws.workflow_step_id,
-        sp.adviser_user_id,
-        adviser.email AS adviser_email
+        sp.professor_user_id,
+        professor.email AS professor_email
       FROM public.student_profiles sp
-      JOIN public.app_users adviser
-        ON adviser.user_id = sp.adviser_user_id
-       AND adviser.is_active = TRUE
+      JOIN public.app_users professor
+        ON professor.user_id = sp.professor_user_id
+       AND professor.is_active = TRUE
       JOIN public.user_roles ur
-        ON ur.user_id = adviser.user_id
+        ON ur.user_id = professor.user_id
       JOIN public.roles assigned_role
         ON assigned_role.role_id = ur.role_id
-       AND assigned_role.role_code = 'ADVISER'
+       AND assigned_role.role_code = 'PROFESSOR'
       JOIN public.approval_workflow_steps aws
         ON aws.workflow_id = $2
        AND aws.step_order = 1
        AND aws.is_active = TRUE
       JOIN public.roles step_role
         ON step_role.role_id = aws.role_id
-       AND step_role.role_code = 'ADVISER'
+       AND step_role.role_code = 'PROFESSOR'
       WHERE sp.user_id = $1
-      FOR SHARE OF sp, adviser
+      FOR SHARE OF sp, professor
       `,
-      [studentUserId, request.workflow_id]
-    );
+      [studentUserId, request.workflow_id],
+    )
 
     if (assignmentResult.rowCount !== 1) {
-      throw new Error(
-        "The initial Academic Adviser assignment could not be resolved."
-      );
+      throw new Error("The initial Professor assignment could not be resolved.")
     }
 
-    const assignment = assignmentResult.rows[0];
+    const assignment = assignmentResult.rows[0]
 
     const studentName = [
       request.given_name,
       request.middle_name,
-      request.family_name
-    ].filter(Boolean).join(" ");
+      request.family_name,
+    ]
+      .filter(Boolean)
+      .join(" ")
 
-    const nextCycle = Number(request.cycle_number) + 1;
+    const nextCycle = Number(request.cycle_number) + 1
 
     // Update the original Shifter's Application details.
     const detailsResult = await client.query(
@@ -2474,17 +2479,13 @@ export async function resubmitShifterApplicationRequest(
         reason_for_shifting = $3
       WHERE request_id = $1
       `,
-      [
-        request.request_id,
-        intendedProgram,
-        reason
-      ]
-    );
+      [request.request_id, intendedProgram, reason],
+    )
 
     if (detailsResult.rowCount !== 1) {
       throw new Error(
-        "The original Shifter's Application details could not be found."
-      );
+        "The original Shifter's Application details could not be found.",
+      )
     }
 
     // Create a new Pending approval for the Adviser.
@@ -2504,11 +2505,11 @@ export async function resubmitShifterApplicationRequest(
         request.instance_id,
         assignment.workflow_step_id,
         nextCycle,
-        assignment.adviser_user_id
-      ]
-    );
+        assignment.professor_user_id,
+      ],
+    )
 
-    const approvalId = approvalResult.rows[0].approval_id;
+    const approvalId = approvalResult.rows[0].approval_id
 
     // Reopen the existing approval instance.
     await client.query(
@@ -2522,12 +2523,8 @@ export async function resubmitShifterApplicationRequest(
         completed_at = NULL
       WHERE instance_id = $3
       `,
-      [
-        assignment.workflow_step_id,
-        nextCycle,
-        request.instance_id
-      ]
-    );
+      [assignment.workflow_step_id, nextCycle, request.instance_id],
+    )
 
     // Return the original request to Pending.
     await client.query(
@@ -2539,8 +2536,8 @@ export async function resubmitShifterApplicationRequest(
         completed_at = NULL
       WHERE request_id = $1
       `,
-      [request.request_id]
-    );
+      [request.request_id],
+    )
 
     // Record the student's resubmission.
     await client.query(
@@ -2562,9 +2559,9 @@ export async function resubmitShifterApplicationRequest(
         studentUserId,
         assignment.workflow_step_id,
         nextCycle,
-        "Student resubmitted the revised Shifter's Application Form."
-      ]
-    );
+        "Student resubmitted the revised Shifter's Application Form.",
+      ],
+    )
 
     // Record the new Adviser assignment.
     await client.query(
@@ -2586,9 +2583,9 @@ export async function resubmitShifterApplicationRequest(
         approvalId,
         assignment.workflow_step_id,
         nextCycle,
-        `Assigned to the student's Academic Adviser (${assignment.adviser_email}).`
-      ]
-    );
+        `Assigned to the student's Professor (${assignment.professor_email}).`,
+      ],
+    )
 
     // Notify the Adviser.
     await client.query(
@@ -2603,12 +2600,12 @@ export async function resubmitShifterApplicationRequest(
       VALUES ($1, $2, 'new_request', $3, $4)
       `,
       [
-        assignment.adviser_user_id,
+        assignment.professor_user_id,
         request.request_id,
         "Revised document awaiting your review",
-        `${studentName} resubmitted Shifter's Application Form (${request.reference_number}). It is awaiting your review.`
-      ]
-    );
+        `${studentName} resubmitted Shifter's Application Form (${request.reference_number}). It is awaiting your review.`,
+      ],
+    )
 
     // Notify the student.
     await client.query(
@@ -2626,11 +2623,11 @@ export async function resubmitShifterApplicationRequest(
         studentUserId,
         request.request_id,
         "Revised document submitted successfully",
-        `Your revised Shifter's Application Form (${request.reference_number}) was submitted successfully and is awaiting review.`
-      ]
-    );
+        `Your revised Shifter's Application Form (${request.reference_number}) was submitted successfully and is awaiting review.`,
+      ],
+    )
 
-    await client.query("COMMIT");
+    await client.query("COMMIT")
 
     return {
       id: request.request_id.toString(),
@@ -2638,25 +2635,25 @@ export async function resubmitShifterApplicationRequest(
       status: "Pending",
       cycleNumber: nextCycle,
       message: "Shifter's Application Form resubmitted successfully.",
-      student: studentName
-    };
+      student: studentName,
+    }
   } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
+    await client.query("ROLLBACK")
+    throw error
   } finally {
-    client.release();
+    client.release()
   }
 }
 
 export async function resubmitLeaveOfAbsenceRequest(
   referenceNumber: string,
   studentUserId: string,
-  data: LeaveOfAbsenceSubmission
+  data: LeaveOfAbsenceSubmission,
 ) {
-  const client = await pool.connect();
+  const client = await pool.connect()
 
   try {
-    await client.query("BEGIN");
+    await client.query("BEGIN")
 
     const requestResult = await client.query(
       `
@@ -2668,7 +2665,7 @@ export async function resubmitLeaveOfAbsenceRequest(
         dai.workflow_id,
         dai.cycle_number,
         dai.status AS instance_status,
-        sp.adviser_user_id,
+        sp.professor_user_id,
         u.given_name,
         u.middle_name,
         u.family_name
@@ -2687,83 +2684,81 @@ export async function resubmitLeaveOfAbsenceRequest(
         AND u.is_active = TRUE
       FOR UPDATE OF dr, dai
       `,
-      [referenceNumber, studentUserId]
-    );
+      [referenceNumber, studentUserId],
+    )
 
     if (requestResult.rowCount !== 1) {
-      throw new Error("Leave of Absence request not found.");
+      throw new Error("Leave of Absence request not found.")
     }
 
-    const request = requestResult.rows[0];
+    const request = requestResult.rows[0]
 
     if (
       request.request_status !== "Returned for Revision" ||
       request.instance_status !== "Revision Required"
     ) {
       throw new Error(
-        "This request is not currently eligible for resubmission."
-      );
+        "This request is not currently eligible for resubmission.",
+      )
     }
 
-    if (!request.adviser_user_id) {
-      throw new Error(
-        "The student's assigned Academic Adviser could not be found."
-      );
+    if (!request.professor_user_id) {
+      throw new Error("The student's assigned Professor could not be found.")
     }
 
-    const currentAcademicYear = data.currentAcademicYear.trim();
-    const semester = data.semester.trim();
-    const reason = data.reason.trim();
+    const currentAcademicYear = data.currentAcademicYear.trim()
+    const semester = data.semester.trim()
+    const reason = data.reason.trim()
 
     if (!currentAcademicYear || !semester || !reason) {
       throw new Error(
-        "Academic year, semester, and reason for leave are required."
-      );
+        "Academic year, semester, and reason for leave are required.",
+      )
     }
 
     const assignmentResult = await client.query(
       `
       SELECT
         aws.workflow_step_id,
-        sp.adviser_user_id,
-        adviser.email AS adviser_email
+        sp.professor_user_id,
+        professor.email AS professor_email
       FROM public.student_profiles sp
-      JOIN public.app_users adviser
-        ON adviser.user_id = sp.adviser_user_id
-       AND adviser.is_active = TRUE
+      JOIN public.app_users professor
+        ON professor.user_id = sp.professor_user_id
+       AND professor.is_active = TRUE
       JOIN public.user_roles ur
-        ON ur.user_id = adviser.user_id
+        ON ur.user_id = professor.user_id
       JOIN public.roles assigned_role
         ON assigned_role.role_id = ur.role_id
-       AND assigned_role.role_code = 'ADVISER'
+       AND assigned_role.role_code = 'PROFESSOR'
       JOIN public.approval_workflow_steps aws
         ON aws.workflow_id = $2
        AND aws.step_order = 1
        AND aws.is_active = TRUE
       JOIN public.roles step_role
         ON step_role.role_id = aws.role_id
-       AND step_role.role_code = 'ADVISER'
+       AND step_role.role_code = 'PROFESSOR'
       WHERE sp.user_id = $1
-      FOR SHARE OF sp, adviser
+      FOR SHARE OF sp, professor
       `,
-      [studentUserId, request.workflow_id]
-    );
+      [studentUserId, request.workflow_id],
+    )
 
     if (assignmentResult.rowCount !== 1) {
-      throw new Error(
-        "The initial Academic Adviser assignment could not be resolved."
-      );
+      throw new Error("The initial Professor assignment could not be resolved.")
     }
 
-    const assignment = assignmentResult.rows[0];
+    const assignment = assignmentResult.rows[0]
 
     const studentName = [
       request.given_name,
       request.middle_name,
-      request.family_name
-    ].filter(Boolean).join(" ");
+      request.family_name,
+    ]
+      .filter(Boolean)
+      .join(" ")
 
-    const nextCycle = Number(request.cycle_number) + 1;
+    const nextCycle = Number(request.cycle_number) + 1
 
     const detailsResult = await client.query(
       `
@@ -2774,18 +2769,13 @@ export async function resubmitLeaveOfAbsenceRequest(
         reason_of_absence = $4
       WHERE request_id = $1
       `,
-      [
-        request.request_id,
-        currentAcademicYear,
-        semester,
-        reason
-      ]
-    );
+      [request.request_id, currentAcademicYear, semester, reason],
+    )
 
     if (detailsResult.rowCount !== 1) {
       throw new Error(
-        "The original Leave of Absence details could not be found."
-      );
+        "The original Leave of Absence details could not be found.",
+      )
     }
 
     const approvalResult = await client.query(
@@ -2804,11 +2794,11 @@ export async function resubmitLeaveOfAbsenceRequest(
         request.instance_id,
         assignment.workflow_step_id,
         nextCycle,
-        assignment.adviser_user_id
-      ]
-    );
+        assignment.professor_user_id,
+      ],
+    )
 
-    const approvalId = approvalResult.rows[0].approval_id;
+    const approvalId = approvalResult.rows[0].approval_id
 
     await client.query(
       `
@@ -2821,12 +2811,8 @@ export async function resubmitLeaveOfAbsenceRequest(
         completed_at = NULL
       WHERE instance_id = $3
       `,
-      [
-        assignment.workflow_step_id,
-        nextCycle,
-        request.instance_id
-      ]
-    );
+      [assignment.workflow_step_id, nextCycle, request.instance_id],
+    )
 
     await client.query(
       `
@@ -2837,8 +2823,8 @@ export async function resubmitLeaveOfAbsenceRequest(
         completed_at = NULL
       WHERE request_id = $1
       `,
-      [request.request_id]
-    );
+      [request.request_id],
+    )
 
     await client.query(
       `
@@ -2859,9 +2845,9 @@ export async function resubmitLeaveOfAbsenceRequest(
         studentUserId,
         assignment.workflow_step_id,
         nextCycle,
-        "Student resubmitted the revised Leave of Absence Form."
-      ]
-    );
+        "Student resubmitted the revised Leave of Absence Form.",
+      ],
+    )
 
     await client.query(
       `
@@ -2882,9 +2868,9 @@ export async function resubmitLeaveOfAbsenceRequest(
         approvalId,
         assignment.workflow_step_id,
         nextCycle,
-        `Assigned to the student's Academic Adviser (${assignment.adviser_email}).`
-      ]
-    );
+        `Assigned to the student's Professor (${assignment.professor_email}).`,
+      ],
+    )
 
     await client.query(
       `
@@ -2898,12 +2884,12 @@ export async function resubmitLeaveOfAbsenceRequest(
       VALUES ($1, $2, 'new_request', $3, $4)
       `,
       [
-        assignment.adviser_user_id,
+        assignment.professor_user_id,
         request.request_id,
         "Revised document awaiting your review",
-        `${studentName} resubmitted Leave of Absence Form (${request.reference_number}). It is awaiting your review.`
-      ]
-    );
+        `${studentName} resubmitted Leave of Absence Form (${request.reference_number}). It is awaiting your review.`,
+      ],
+    )
 
     await client.query(
       `
@@ -2920,11 +2906,11 @@ export async function resubmitLeaveOfAbsenceRequest(
         studentUserId,
         request.request_id,
         "Revised document submitted successfully",
-        `Your revised Leave of Absence Form (${request.reference_number}) was submitted successfully and is awaiting review.`
-      ]
-    );
+        `Your revised Leave of Absence Form (${request.reference_number}) was submitted successfully and is awaiting review.`,
+      ],
+    )
 
-    await client.query("COMMIT");
+    await client.query("COMMIT")
 
     return {
       id: request.request_id.toString(),
@@ -2932,12 +2918,12 @@ export async function resubmitLeaveOfAbsenceRequest(
       status: "Pending",
       cycleNumber: nextCycle,
       message: "Leave of Absence Form resubmitted successfully.",
-      student: studentName
-    };
+      student: studentName,
+    }
   } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
+    await client.query("ROLLBACK")
+    throw error
   } finally {
-    client.release();
+    client.release()
   }
 }

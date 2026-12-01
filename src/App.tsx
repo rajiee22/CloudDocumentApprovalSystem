@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState } from "react"
 
 import {
   getCurrentUser,
@@ -8,8 +8,8 @@ import {
   submitShifterApplicationApi,
   submitLeaveOfAbsenceApi,
   type AuthenticatedUser,
-} from "./lib/auth";
-import { getApproverDashboardApi } from "./lib/dashboard";
+} from "./lib/auth"
+import { getApproverDashboardApi } from "./lib/dashboard"
 import {
   getRequestsApi,
   getRequestDetailsApi,
@@ -21,7 +21,7 @@ import {
   resubmitLeaveOfAbsenceRequestApi,
   type ShifterApplicationDetails,
   type LeaveOfAbsenceDetails,
-} from "./lib/requests";
+} from "./lib/requests"
 
 import type {
   Page,
@@ -29,17 +29,17 @@ import type {
   RequestItem,
   Status,
   LoadRevisionPermit,
-} from "./types";
-import type { RequestSubmission } from "./pages/requests/RequestForm";
+} from "./types"
+import type { RequestSubmission } from "./pages/requests/RequestForm"
 
-import { Shell } from "./components/layout/AppShell";
-import { Info } from "./components/ui";
-import { LoginPage } from "./pages/auth/LoginPage";
+import { Shell } from "./components/layout/AppShell"
+import { Feedback, Info } from "./components/ui"
+import { LoginPage } from "./pages/auth/LoginPage"
 
 import {
   StudentDashboard,
   ApproverDashboard,
-} from "./pages/dashboard/DashboardPages";
+} from "./pages/dashboard/DashboardPages"
 
 import {
   Detail,
@@ -47,12 +47,12 @@ import {
   RequestForm,
   RequestsPage,
   SubmissionSuccess,
-} from "./pages/requests/RequestPages";
+} from "./pages/requests/RequestPages"
 
-import { ReviewPage } from "./pages/review/ReviewPage";
+import { ReviewPage } from "./pages/review/ReviewPage"
 
-import { NotificationsPage, SignaturePage } from "./pages/account/AccountPages";
-import { SettingsPage } from "./pages/account/SettingsPage";
+import { NotificationsPage, SignaturePage } from "./pages/account/AccountPages"
+import { SettingsPage } from "./pages/account/SettingsPage"
 
 function normalizeRequestStatus(status: string): Status {
   const validStatuses: Status[] = [
@@ -61,87 +61,98 @@ function normalizeRequestStatus(status: string): Status {
     "Rejected",
     "Returned for Revision",
     "Completed",
-  ];
+  ]
 
   if (!validStatuses.includes(status as Status)) {
-    console.warn(`Unknown request status received: ${status}`);
-    return "Pending";
+    console.warn(`Unknown request status received: ${status}`)
+    return "Pending"
   }
 
-  return status as Status;
+  return status as Status
 }
 
 export default function App() {
-  const [user, setUser] = useState<AuthenticatedUser | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
+  const [user, setUser] = useState<AuthenticatedUser | null>(null)
+  const [authLoading, setAuthLoading] = useState(true)
 
-  const [page, setPage] = useState<Page>("login");
-  const [selectedType, setSelectedType] = useState("Load Revision Form");
+  const [page, setPage] = useState<Page>("login")
+  const [selectedType, setSelectedType] = useState("Load Revision Form")
 
   const [selectedRequest, setSelectedRequest] = useState<RequestItem | null>(
     null,
-  );
+  )
 
-  const [requests, setRequests] = useState<RequestItem[]>([]);
-  const [queue, setQueue] = useState<RequestItem[]>([]);
-  const [submitted, setSubmitted] = useState<RequestItem | null>(null);
+  const [requests, setRequests] = useState<RequestItem[]>([])
+  const [queue, setQueue] = useState<RequestItem[]>([])
+  const [submitted, setSubmitted] = useState<RequestItem | null>(null)
 
-  const [editingReferenceNumber, setEditingReferenceNumber] = useState<
-    string | null
-  >(null);
+  const [editingReferenceNumber, setEditingReferenceNumber] =
+    useState<string | null>(null)
 
   const [editingPermit, setEditingPermit] = useState<LoadRevisionPermit | null>(
     null,
-  );
+  )
 
-  const [editingGenericData, setEditingGenericData] = useState<
-    ShifterApplicationDetails | LeaveOfAbsenceDetails | null
-  >(null);
+  const [editingGenericData, setEditingGenericData] =
+    useState<ShifterApplicationDetails | LeaveOfAbsenceDetails | null>(null)
+
+  const [feedback, setFeedback] = useState<{
+    tone: "success" | "error"
+    message: string
+  } | null>(null)
+
+  useEffect(() => {
+    if (!feedback) return
+
+    const timer = window.setTimeout(() => setFeedback(null), 6000)
+
+    return () => window.clearTimeout(timer)
+  }, [feedback])
 
   // Restore an existing authenticated session when the app starts.
   useEffect(() => {
-    let active = true;
+    let active = true
 
     async function restoreSession() {
       try {
-        const currentUser = await getCurrentUser();
+        const currentUser = await getCurrentUser()
 
-        if (!active) return;
+        if (!active) return
 
         if (currentUser) {
-          setUser(currentUser);
-          setPage("dashboard");
+          setUser(currentUser)
+          setPage("dashboard")
         }
       } catch (error) {
-        console.error("Session restoration failed:", error);
+        console.error("Session restoration failed:", error)
       } finally {
         if (active) {
-          setAuthLoading(false);
+          setAuthLoading(false)
         }
       }
     }
 
-    restoreSession();
+    restoreSession()
 
     return () => {
-      active = false;
-    };
-  }, []);
+      active = false
+    }
+  }, [])
 
   // Load the authenticated user's live request list.
   useEffect(() => {
     if (!user) {
-      setRequests([]);
-      return;
+      setRequests([])
+      return
     }
 
-    let active = true;
+    let active = true
 
     async function refreshRequests() {
       try {
-        const result = await getRequestsApi();
+        const result = await getRequestsApi()
 
-        if (!active) return;
+        if (!active) return
 
         const liveRequests: RequestItem[] = result.map((request) => ({
           id: request.id,
@@ -150,38 +161,38 @@ export default function App() {
           date: request.date,
           stage: request.stage,
           status: normalizeRequestStatus(request.status),
-        }));
+        }))
 
-        setRequests(liveRequests);
+        setRequests(liveRequests)
       } catch (error) {
-        console.error("Request list loading failed:", error);
+        console.error("Request list loading failed:", error)
       }
     }
 
-    refreshRequests();
+    refreshRequests()
 
-    const interval = window.setInterval(refreshRequests, 10000);
+    const interval = window.setInterval(refreshRequests, 10000)
 
     return () => {
-      active = false;
-      window.clearInterval(interval);
-    };
-  }, [user]);
+      active = false
+      window.clearInterval(interval)
+    }
+  }, [user])
 
   // Load live pending approvals for approvers.
   useEffect(() => {
     if (!user || user.roles.includes("STUDENT")) {
-      setQueue([]);
-      return;
+      setQueue([])
+      return
     }
 
-    let active = true;
+    let active = true
 
     async function refreshQueue() {
       try {
-        const result = await getApproverDashboardApi();
+        const result = await getApproverDashboardApi()
 
-        if (!active) return;
+        if (!active) return
 
         const liveQueue: RequestItem[] = result.pendingRequests.map(
           (request) => ({
@@ -196,23 +207,23 @@ export default function App() {
             stage: request.status,
             status: normalizeRequestStatus(request.status),
           }),
-        );
+        )
 
-        setQueue(liveQueue);
+        setQueue(liveQueue)
       } catch (error) {
-        console.error("Pending approvals loading failed:", error);
+        console.error("Pending approvals loading failed:", error)
       }
     }
 
-    refreshQueue();
+    refreshQueue()
 
-    const interval = window.setInterval(refreshQueue, 10000);
+    const interval = window.setInterval(refreshQueue, 10000)
 
     return () => {
-      active = false;
-      window.clearInterval(interval);
-    };
-  }, [user]);
+      active = false
+      window.clearInterval(interval)
+    }
+  }, [user])
 
   // The UI role is only for choosing the appropriate interface.
   // Backend middleware remains responsible for actual authorization.
@@ -220,74 +231,78 @@ export default function App() {
     ? user.roles.includes("STUDENT")
       ? "student"
       : "approver"
-    : null;
+    : null
 
   async function login(email: string, password: string) {
-    const authenticatedUser = await loginApi(email, password);
+    const authenticatedUser = await loginApi(email, password)
 
-    setUser(authenticatedUser);
-    setSubmitted(null);
-    setSelectedRequest(null);
-    setPage("dashboard");
+    setUser(authenticatedUser)
+    setSubmitted(null)
+    setSelectedRequest(null)
+    setPage("dashboard")
   }
 
   async function logout() {
     try {
-      await logoutApi();
+      await logoutApi()
 
-      setUser(null);
-      setSubmitted(null);
-      setSelectedRequest(null);
-      setRequests([]);
-      setQueue([]);
-      setPage("login");
+      setUser(null)
+      setSubmitted(null)
+      setSelectedRequest(null)
+      setRequests([])
+      setQueue([])
+      setPage("login")
     } catch (error) {
-      console.error("Logout failed:", error);
-      window.alert(
-        error instanceof Error
-          ? error.message
-          : "Unable to log out. Please try again.",
-      );
+      console.error("Logout failed:", error)
+      setFeedback({
+        tone: "error",
+        message:
+          error instanceof Error
+            ? error.message
+            : "Unable to log out. Please try again.",
+      })
     }
   }
 
   function open(request: RequestItem) {
-    setSelectedRequest(request);
-    setPage("detail");
+    setSelectedRequest(request)
+    setPage("detail")
+  }
+
+  function openForReview(request: RequestItem) {
+    setSelectedRequest(request)
+    setPage("review")
   }
 
   function editReturnedRevision(
-    data:
-      | LoadRevisionPermit
-      | ShifterApplicationDetails
-      | LeaveOfAbsenceDetails,
+    data: LoadRevisionPermit | ShifterApplicationDetails | LeaveOfAbsenceDetails,
     documentCode: string,
   ) {
-    if (!selectedRequest) return;
+    if (!selectedRequest) return
 
-    setEditingReferenceNumber(selectedRequest.id);
-    setEditingPermit(null);
-    setEditingGenericData(null);
+    setEditingReferenceNumber(selectedRequest.id)
+    setEditingPermit(null)
+    setEditingGenericData(null)
 
     if (documentCode === "LOAD_REVISION") {
-      setEditingPermit(data as LoadRevisionPermit);
-      setSelectedType("Load Revision Form");
+      setEditingPermit(data as LoadRevisionPermit)
+      setSelectedType("Load Revision Form")
     } else if (documentCode === "SHIFT_APPLICATION") {
-      setEditingGenericData(data as ShifterApplicationDetails);
-      setSelectedType("Shifter's Application Form");
+      setEditingGenericData(data as ShifterApplicationDetails)
+      setSelectedType("Shifter's Application Form")
     } else if (documentCode === "LEAVE_ABSENCE") {
-      setEditingGenericData(data as LeaveOfAbsenceDetails);
-      setSelectedType("Leave of Absence Form");
+      setEditingGenericData(data as LeaveOfAbsenceDetails)
+      setSelectedType("Leave of Absence Form")
     } else {
-      return;
+      return
     }
 
-    setPage("form");
+    setPage("form")
   }
 
   async function openNotificationRequest(referenceNumber: string) {
     try {
-      const details = await getRequestDetailsApi(referenceNumber);
+      const details = await getRequestDetailsApi(referenceNumber)
 
       const request: RequestItem = {
         id: details.referenceNumber,
@@ -298,35 +313,37 @@ export default function App() {
           : "Not available",
         stage: details.status,
         status: normalizeRequestStatus(details.status),
-      };
+      }
 
-      setSelectedRequest(request);
-      setPage("detail");
+      setSelectedRequest(request)
+      setPage("detail")
     } catch (error) {
-      console.error("Unable to open notification request:", error);
+      console.error("Unable to open notification request:", error)
 
-      window.alert(
-        error instanceof Error
-          ? error.message
-          : "Unable to open the requested document.",
-      );
+      setFeedback({
+        tone: "error",
+        message:
+          error instanceof Error
+            ? error.message
+            : "Unable to open the requested document.",
+      })
     }
   }
 
   async function submitRequest(submission: RequestSubmission) {
-    if (!user) return;
+    if (!user) return
 
     if (editingReferenceNumber) {
       try {
-        let result: Awaited<ReturnType<typeof resubmitLoadRevisionRequestApi>>;
+        let result: Awaited<ReturnType<typeof resubmitLoadRevisionRequestApi>>
 
-        let nextRequest: RequestItem;
+        let nextRequest: RequestItem
 
         if (submission.kind === "loadRevision") {
           result = await resubmitLoadRevisionRequestApi(
             editingReferenceNumber,
             submission.permit,
-          );
+          )
 
           nextRequest = {
             id: result.referenceNumber,
@@ -336,12 +353,12 @@ export default function App() {
             stage: "Awaiting review",
             status: "Pending",
             permit: submission.permit,
-          };
+          }
         } else if (submission.kind === "shifter") {
           const shifterResult = await resubmitShifterApplicationRequestApi(
             editingReferenceNumber,
             submission.data,
-          );
+          )
 
           nextRequest = {
             id: shifterResult.referenceNumber,
@@ -351,12 +368,12 @@ export default function App() {
             stage: "Awaiting review",
             status: "Pending",
             reason: submission.data.reason,
-          };
+          }
         } else {
           const leaveResult = await resubmitLeaveOfAbsenceRequestApi(
             editingReferenceNumber,
             submission.data,
-          );
+          )
 
           nextRequest = {
             id: leaveResult.referenceNumber,
@@ -366,15 +383,15 @@ export default function App() {
             stage: "Awaiting review",
             status: "Pending",
             reason: submission.data.reason,
-          };
+          }
         }
 
-        setEditingReferenceNumber(null);
-        setEditingPermit(null);
-        setEditingGenericData(null);
+        setEditingReferenceNumber(null)
+        setEditingPermit(null)
+        setEditingGenericData(null)
 
         try {
-          const refreshedRequests = await getRequestsApi();
+          const refreshedRequests = await getRequestsApi()
 
           setRequests(
             refreshedRequests.map((request) => ({
@@ -385,40 +402,46 @@ export default function App() {
               stage: request.stage,
               status: normalizeRequestStatus(request.status),
             })),
-          );
+          )
         } catch (refreshError) {
           console.error(
             "Resubmission succeeded, but the request list refresh failed:",
             refreshError,
-          );
+          )
 
           setRequests((previous) => [
             nextRequest,
             ...previous.filter((request) => request.id !== nextRequest.id),
-          ]);
+          ])
         }
 
-        setSelectedRequest(nextRequest);
-        setSubmitted(nextRequest);
+        setSelectedRequest(nextRequest)
+        setSubmitted(nextRequest)
+        setFeedback({
+          tone: "success",
+          message: "Changes submitted. The approval workflow has restarted.",
+        })
       } catch (error) {
-        console.error("Request resubmission failed:", error);
+        console.error("Request resubmission failed:", error)
 
-        window.alert(
-          error instanceof Error
-            ? error.message
-            : "Unable to resubmit your request. Please try again.",
-        );
+        setFeedback({
+          tone: "error",
+          message:
+            error instanceof Error
+              ? error.message
+              : "Unable to resubmit your request. Please try again.",
+        })
       }
 
-      return;
+      return
     }
 
     try {
-      let nextRequest: RequestItem;
+      let nextRequest: RequestItem
 
       if (submission.kind === "loadRevision") {
-        const permit = submission.permit;
-        const result = await submitLoadRevisionApi(permit);
+        const permit = submission.permit
+        const result = await submitLoadRevisionApi(permit)
 
         nextRequest = {
           id: result.referenceNumber,
@@ -428,9 +451,9 @@ export default function App() {
           stage: "Awaiting review",
           status: "Pending",
           permit,
-        };
+        }
       } else if (submission.kind === "shifter") {
-        const result = await submitShifterApplicationApi(submission.data);
+        const result = await submitShifterApplicationApi(submission.data)
 
         nextRequest = {
           id: result.referenceNumber,
@@ -440,9 +463,9 @@ export default function App() {
           stage: "Awaiting review",
           status: "Pending",
           reason: submission.data.reason,
-        };
+        }
       } else {
-        const result = await submitLeaveOfAbsenceApi(submission.data);
+        const result = await submitLeaveOfAbsenceApi(submission.data)
 
         nextRequest = {
           id: result.referenceNumber,
@@ -452,12 +475,12 @@ export default function App() {
           stage: "Awaiting review",
           status: "Pending",
           reason: submission.data.reason,
-        };
+        }
       }
 
       // Refresh the authoritative request list from PostgreSQL.
       try {
-        const result = await getRequestsApi();
+        const result = await getRequestsApi()
 
         setRequests(
           result.map((request) => ({
@@ -468,53 +491,63 @@ export default function App() {
             stage: request.stage,
             status: normalizeRequestStatus(request.status),
           })),
-        );
+        )
       } catch (refreshError) {
         console.error(
           "Request was submitted, but the list refresh failed:",
           refreshError,
-        );
+        )
 
         // Keep the successful submission visible until the next refresh.
         setRequests((previous) => [
           nextRequest,
           ...previous.filter((request) => request.id !== nextRequest.id),
-        ]);
+        ])
       }
 
-      setSubmitted(nextRequest);
+      setSubmitted(nextRequest)
+      setFeedback({
+        tone: "success",
+        message:
+          "Document submitted. The first designated approver has been assigned.",
+      })
     } catch (error) {
-      console.error("Request submission failed:", error);
+      console.error("Request submission failed:", error)
 
-      window.alert(
-        error instanceof Error
-          ? error.message
-          : "Unable to submit your request. Please try again.",
-      );
+      setFeedback({
+        tone: "error",
+        message:
+          error instanceof Error
+            ? error.message
+            : "Unable to submit your request. Please try again.",
+      })
     }
   }
 
-  // Persist approval, rejection, and revision decisions through the backend.
   async function finishReview(
     status: string,
     reason?: string,
     signatureSlot?: string,
   ) {
-    if (!selectedRequest) return;
+    if (!selectedRequest) return
 
     try {
+      let successMessage: string
+
       if (status === "Approved") {
-        await approveRequestApi(selectedRequest.id);
+        successMessage = await approveRequestApi(selectedRequest.id)
       } else if (status === "Rejected") {
-        await rejectRequestApi(selectedRequest.id, reason ?? "");
+        const result = await rejectRequestApi(selectedRequest.id, reason ?? "")
+        successMessage = result?.message || "Request rejected successfully."
       } else if (status === "Returned for Revision") {
-        await returnRequestApi(selectedRequest.id, reason ?? "");
+        const result = await returnRequestApi(selectedRequest.id, reason ?? "")
+        successMessage =
+          result?.message || "Request returned for revision successfully."
       } else {
-        return;
+        return
       }
 
-      // Refresh the authoritative request list.
-      const updatedRequests = await getRequestsApi();
+      const updatedRequests = await getRequestsApi()
 
       setRequests(
         updatedRequests.map((request) => ({
@@ -525,11 +558,10 @@ export default function App() {
           stage: request.stage,
           status: normalizeRequestStatus(request.status),
         })),
-      );
+      )
 
-      // Refresh the approver queue after a review decision.
       if (user && !user.roles.includes("STUDENT")) {
-        const dashboard = await getApproverDashboardApi();
+        const dashboard = await getApproverDashboardApi()
 
         setQueue(
           dashboard.pendingRequests.map((request) => ({
@@ -544,29 +576,22 @@ export default function App() {
             stage: request.status,
             status: normalizeRequestStatus(request.status),
           })),
-        );
+        )
       }
 
-      setSelectedRequest(null);
-      setPage("requests");
-
-      window.alert(
-        status === "Approved"
-          ? "Request approved successfully."
-          : status === "Rejected"
-            ? "Request rejected successfully."
-            : "Request returned for revision.",
-      );
+      setSelectedRequest(null)
+      setPage("requests")
+      setFeedback({ tone: "success", message: successMessage })
     } catch (error) {
-      console.error("Review action failed:", error);
-      console.error("Selected request:", selectedRequest);
-      console.error("Review status:", status);
+      console.error("Review action failed:", error)
 
-      window.alert(
-        error instanceof Error
-          ? error.message
-          : "Unable to process this request.",
-      );
+      setFeedback({
+        tone: "error",
+        message:
+          error instanceof Error
+            ? error.message
+            : "Unable to process this request.",
+      })
     }
   }
 
@@ -577,190 +602,227 @@ export default function App() {
           <p>Checking your session...</p>
         </div>
       </div>
-    );
+    )
   }
 
   if (!user || !role) {
-    return <LoginPage onLogin={login} />;
+    return <LoginPage onLogin={login} />
   }
 
   if (submitted) {
     return (
-      <Shell
-        user={user}
-        role={role}
-        page="requests"
-        navigate={(nextPage) => {
-          setSubmitted(null);
-          setPage(nextPage);
-        }}
-        onLogout={logout}
-        title="Request submitted"
-        subtitle="Your document has entered the approval workflow."
-      >
-        <SubmissionSuccess
-          request={submitted}
-          done={() => {
-            setSelectedRequest(submitted);
-            setSubmitted(null);
-            setPage("detail");
+      <>
+        {feedback && (
+          <Feedback
+            tone={feedback.tone}
+            message={feedback.message}
+            close={() => setFeedback(null)}
+          />
+        )}
+        <Shell
+          user={user}
+          role={role}
+          page="requests"
+          navigate={(nextPage) => {
+            setSubmitted(null)
+            setPage(nextPage)
           }}
-        />
-      </Shell>
-    );
+          onLogout={logout}
+          title="Request submitted"
+          subtitle="Your document has entered the approval workflow."
+        >
+          <SubmissionSuccess
+            request={submitted}
+            done={() => {
+              setSelectedRequest(submitted)
+              setSubmitted(null)
+              setPage("detail")
+            }}
+          />
+        </Shell>
+      </>
+    )
   }
 
-  let title = "Dashboard";
+  let title = "Dashboard"
 
   let subtitle =
     role === "student"
       ? "An overview of your university document requests."
-      : "Review and manage documents assigned to you.";
+      : "Review and manage documents assigned to you."
 
   if (page === "new") {
-    title = "New document request";
-    subtitle = "Choose a form to begin your submission.";
+    title = "New document request"
+    subtitle = "Choose a form to begin your submission."
   }
 
   if (page === "form") {
-    title = "Complete request";
-    subtitle = "Provide the required document information.";
+    title = "Complete request"
+    subtitle = "Provide the required document information."
   }
 
   if (page === "requests") {
-    title = role === "student" ? "My requests" : "Pending approvals";
+    title = role === "student" ? "My requests" : "Pending approvals"
 
     subtitle =
       role === "student"
         ? "Search, filter, and track all your document requests."
-        : "Documents currently awaiting your review.";
+        : "Documents currently awaiting your review."
+  }
+
+  if (page === "processed") {
+    title = "Assigned documents"
+    subtitle = "All documents returned for your account by the backend."
   }
 
   if (page === "detail") {
-    title = "Request details";
-    subtitle = "Review submitted information and approval progress.";
+    title = "Request details"
+    subtitle = "Review submitted information and approval progress."
   }
 
   if (page === "review") {
-    title = "Document review";
-    subtitle = "Verify information and record your decision.";
+    title = "Document review"
+    subtitle = "Verify information and record your decision."
   }
 
   if (page === "signature") {
-    title = "My e-signature";
-    subtitle = "Create and manage your signature for document approvals.";
+    title = "My e-signature"
+    subtitle = "Create and manage your signature for document approvals."
   }
 
   if (page === "notifications") {
-    title = "Notifications";
-    subtitle = "Stay informed about document activity and updates.";
+    title = "Notifications"
+    subtitle = "Stay informed about document activity and updates."
   }
 
   if (page === "settings") {
-    title = "Profile";
-    subtitle = "View your profile and account information.";
+    title = "Profile"
+    subtitle = "View your profile and account information."
   }
 
   const displayName = [user.givenName, user.middleName, user.familyName]
     .filter(Boolean)
-    .join(" ");
+    .join(" ")
 
   return (
-    <Shell
-      user={user}
-      role={role}
-      page={page}
-      navigate={setPage}
-      onLogout={logout}
-      title={title}
-      subtitle={subtitle}
-    >
-      {page === "dashboard" &&
-        (role === "student" ? (
-          <StudentDashboard
-            navigate={setPage}
-            open={open}
-            studentName={displayName}
+    <>
+      {feedback && (
+        <Feedback
+          tone={feedback.tone}
+          message={feedback.message}
+          close={() => setFeedback(null)}
+        />
+      )}
+      <Shell
+        user={user}
+        role={role}
+        page={page}
+        navigate={setPage}
+        onLogout={logout}
+        title={title}
+        subtitle={subtitle}
+      >
+        {page === "dashboard" &&
+          (role === "student" ? (
+            <StudentDashboard
+              navigate={setPage}
+              open={open}
+              studentName={displayName}
+            />
+          ) : (
+            <ApproverDashboard navigate={setPage} open={open} queue={queue} />
+          ))}
+
+        {page === "new" && (
+          <NewRequest
+            select={(type) => {
+              setSelectedType(type)
+              setPage("form")
+            }}
           />
-        ) : (
-          <ApproverDashboard navigate={setPage} open={open} queue={queue} />
-        ))}
+        )}
 
-      {page === "new" && (
-        <NewRequest
-          select={(type) => {
-            setSelectedType(type);
-            setPage("form");
-          }}
-        />
-      )}
+        {page === "form" && (
+          <RequestForm
+            type={selectedType}
+            studentProfile={user}
+            initialPermit={editingPermit ?? undefined}
+            initialGenericData={editingGenericData ?? undefined}
+            isResubmission={Boolean(editingReferenceNumber)}
+            cancel={() => {
+              if (editingReferenceNumber) {
+                setPage("detail")
+              } else {
+                setPage("new")
+              }
+            }}
+            submit={submitRequest}
+          />
+        )}
 
-      {page === "form" && (
-        <RequestForm
-          type={selectedType}
-          studentProfile={user}
-          initialPermit={editingPermit ?? undefined}
-          initialGenericData={editingGenericData ?? undefined}
-          isResubmission={Boolean(editingReferenceNumber)}
-          cancel={() => {
-            if (editingReferenceNumber) {
-              setPage("detail");
-            } else {
-              setPage("new");
-            }
-          }}
-          submit={submitRequest}
-        />
-      )}
-
-      {page === "requests" && (
-        <RequestsPage
-          data={role === "student" ? requests : queue}
-          role={role}
-          open={open}
-        />
-      )}
-
-      {page === "detail" &&
-        (selectedRequest ? (
-          <Detail
-            request={selectedRequest}
+        {page === "requests" && (
+          <RequestsPage
+            data={role === "student" ? requests : queue}
+            mode={role === "student" ? "student" : "pending"}
             role={role}
-            back={() => setPage("requests")}
-            review={() => setPage("review")}
-            editRevision={editReturnedRevision}
+            open={open}
+            onReview={role === "approver" ? openForReview : undefined}
           />
-        ) : (
-          <Info
-            label="Request unavailable"
-            value="Select a request from the request list to view its details."
+        )}
+
+        {page === "processed" && role === "approver" && (
+          <RequestsPage
+            data={requests}
+            mode="processed"
+            role={role}
+            open={open}
+            onReview={openForReview}
           />
-        ))}
+        )}
 
-      {page === "review" &&
-        (selectedRequest ? (
-          <ReviewPage
-            request={selectedRequest}
-            finish={finishReview}
-            back={() => setPage("detail")}
+        {page === "detail" &&
+          (selectedRequest ? (
+            <Detail
+              request={selectedRequest}
+              role={role}
+              back={() => setPage("requests")}
+              review={() => setPage("review")}
+              editRevision={editReturnedRevision}
+            />
+          ) : (
+            <Info
+              label="Request unavailable"
+              value="Select a request from the request list to view its details."
+            />
+          ))}
+
+        {page === "review" &&
+          (selectedRequest ? (
+            <ReviewPage
+              request={selectedRequest}
+              finish={finishReview}
+              back={() => setPage("detail")}
+            />
+          ) : (
+            <Info
+              label="Request unavailable"
+              value="Select a request before opening the review page."
+            />
+          ))}
+
+        {page === "signature" && <SignaturePage />}
+
+        {page === "notifications" && (
+          <NotificationsPage
+            role={role}
+            onOpenRequest={openNotificationRequest}
           />
-        ) : (
-          <Info
-            label="Request unavailable"
-            value="Select a request before opening the review page."
-          />
-        ))}
+        )}
 
-      {page === "signature" && <SignaturePage />}
-
-      {page === "notifications" && (
-        <NotificationsPage
-          role={role}
-          onOpenRequest={openNotificationRequest}
-        />
-      )}
-
-      {page === "settings" && <SettingsPage user={user} />}
-    </Shell>
-  );
+        {page === "settings" && (
+          <SettingsPage user={user} onProfileUpdated={setUser} />
+        )}
+      </Shell>
+    </>
+  )
 }

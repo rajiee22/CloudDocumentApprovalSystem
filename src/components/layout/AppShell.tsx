@@ -25,7 +25,7 @@ const studentNav = [
 const approverNav = [
   ["dashboard", "grid", "Dashboard"],
   ["requests", "clock", "Pending Approvals"],
-  ["requests", "file", "Processed Requests"],
+  ["processed", "file", "Assigned Documents"],
   ["signature", "pen", "My E-Signature"],
   ["notifications", "bell", "Notifications"],
   ["settings", "user", "Profile"],
@@ -73,14 +73,10 @@ export function Sidebar({
       </div>
 
       <nav>
-        {nav.map(([target, icon, label], i) => (
+        {nav.map(([target, icon, label]) => (
           <button
-            key={`${label}-${i}`}
-            className={
-              page === target && !(i === 2 && role === "approver")
-                ? "nav-active"
-                : ""
-            }
+            key={`${label}-${target}`}
+            className={page === target ? "nav-active" : ""}
             onClick={() => {
               navigate(target as Page);
               close();

@@ -4,10 +4,12 @@ import { Icon, StatusBadge } from "../ui";
 export function RequestTable({
   data,
   onOpen,
+  onReview,
   approver = false,
 }: {
   data: RequestItem[];
   onOpen: (r: RequestItem) => void;
+  onReview?: (r: RequestItem) => void;
   approver?: boolean;
 }) {
   return (
@@ -19,10 +21,10 @@ export function RequestTable({
             {approver && <th>Student</th>}
             <th>Document type</th>
             <th>Submitted</th>
-            <th>{approver ? "Status" : "Current stage"}</th>
+            <th>Current step</th>
             <th>Status</th>
             <th>
-              <span className="sr-only">Action</span>
+              <span className="sr-only">Actions</span>
             </th>
           </tr>
         </thead>
@@ -58,23 +60,34 @@ export function RequestTable({
                 </div>
               </td>
               <td>{r.date}</td>
-              <td>
-                {approver ? (
-                  <span className="priority">
-                    <i />
-                    Awaiting review
-                  </span>
-                ) : (
-                  r.stage
-                )}
-              </td>
+              <td>{r.stage || "Not available"}</td>
               <td>
                 <StatusBadge status={r.status} />
               </td>
               <td>
-                <button className="row-action" aria-label="View request">
-                  <Icon name="chevron" size={17} />
-                </button>
+                <div className="row-actions">
+                  {approver && onReview && r.status === "Pending" && (
+                    <button
+                      className="row-review"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onReview(r);
+                      }}
+                    >
+                      Review
+                    </button>
+                  )}
+                  <button
+                    className="row-action"
+                    aria-label="View request"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onOpen(r);
+                    }}
+                  >
+                    <Icon name="eye" size={16} />
+                  </button>
+                </div>
               </td>
             </tr>
           ))}

@@ -243,6 +243,26 @@ export function Info({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
+export function Feedback({
+  tone,
+  message,
+  close,
+}: {
+  tone: "success" | "error";
+  message: string;
+  close: () => void;
+}) {
+  return (
+    <div className={`app-feedback ${tone}`} role="status">
+      <Icon name={tone === "success" ? "check" : "x"} size={17} />
+      <span>{message}</span>
+      <button onClick={close} aria-label="Dismiss notification">
+        <Icon name="x" size={15} />
+      </button>
+    </div>
+  );
+}
+
 export function PermitSignature({
   label,
   value,
