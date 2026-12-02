@@ -220,6 +220,7 @@ export interface SubjectSubmission {
 }
 
 export interface LoadRevisionSubmission {
+  revisionType?: "adding" | "withdrawal" | "withdraw_all"
   term: "1st Semester" | "2nd Semester" | "Summer Term"
   schoolYear: string
   permitDate: string
@@ -370,12 +371,13 @@ export async function createLoadRevisionRequest(
         conflict_of_schedule,
         subjects_dissolved,
         other_reason,
-        student_signature_name
+        student_signature_name,
+        revision_type
       )
       VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
         $11, $12, $13, $14, $15, $16, $17, $18, $19,
-        $20, $21, $22, $23
+        $20, $21, $22, $23, $24
       )
       `,
       [
@@ -402,6 +404,7 @@ export async function createLoadRevisionRequest(
         data.dissolved,
         data.otherReason.trim() || null,
         studentName,
+        data.revisionType ?? null,
       ],
     )
 
@@ -1160,7 +1163,8 @@ export async function getRequestDetails(
           conflict_of_schedule,
           subjects_dissolved,
           other_reason,
-          student_signature_name
+          student_signature_name,
+          revision_type
         FROM public.load_revision_details
         WHERE request_id = $1
         `,
@@ -2105,7 +2109,8 @@ export async function resubmitLoadRevisionRequest(
         conflict_of_schedule = $13,
         subjects_dissolved = $14,
         other_reason = $15,
-        student_signature_name = $16
+        student_signature_name = $16,
+        revision_type = $17
       WHERE request_id = $1
       `,
       [
@@ -2125,6 +2130,7 @@ export async function resubmitLoadRevisionRequest(
         data.dissolved,
         data.otherReason.trim() || null,
         studentName,
+        data.revisionType ?? null,
       ],
     )
 
