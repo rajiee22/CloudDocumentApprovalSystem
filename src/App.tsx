@@ -29,6 +29,7 @@ import type {
   RequestItem,
   Status,
   LoadRevisionPermit,
+  RequestFilter,
 } from "./types"
 import type { RequestSubmission } from "./pages/requests/RequestForm"
 
@@ -51,7 +52,7 @@ import {
 
 import { ReviewPage } from "./pages/review/ReviewPage"
 
-import { NotificationsPage, SignaturePage } from "./pages/account/AccountPages"
+import { NotificationsPage } from "./pages/account/AccountPages"
 import { SettingsPage } from "./pages/account/SettingsPage"
 
 function normalizeRequestStatus(status: string): Status {
@@ -76,6 +77,7 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true)
 
   const [page, setPage] = useState<Page>("login")
+  const [requestFilter, setRequestFilter] = useState<RequestFilter>("All")
   const [selectedType, setSelectedType] = useState("Load Revision Form")
 
   const [selectedRequest, setSelectedRequest] = useState<RequestItem | null>(
@@ -232,6 +234,14 @@ export default function App() {
       ? "student"
       : "approver"
     : null
+
+  function openRequestList(
+    targetPage: "requests" | "processed",
+    filter: RequestFilter,
+  ) {
+    setRequestFilter(filter)
+    setPage(targetPage)
+  }
 
   async function login(email: string, password: string) {
     const authenticatedUser = await loginApi(email, password)
@@ -527,7 +537,6 @@ export default function App() {
   async function finishReview(
     status: string,
     reason?: string,
-    signatureSlot?: string,
   ) {
     if (!selectedRequest) return false
 
@@ -687,11 +696,6 @@ export default function App() {
     subtitle = "Verify information and record your decision."
   }
 
-  if (page === "signature") {
-    title = "My e-signature"
-    subtitle = "Create and manage your signature for document approvals."
-  }
-
   if (page === "notifications") {
     title = "Notifications"
     subtitle = "Stay informed about document activity and updates."
@@ -728,11 +732,17 @@ export default function App() {
           (role === "student" ? (
             <StudentDashboard
               navigate={setPage}
+              openRequestList={openRequestList}
               open={open}
               studentName={displayName}
             />
           ) : (
-            <ApproverDashboard navigate={setPage} open={open} queue={queue} />
+            <ApproverDashboard
+              navigate={setPage}
+              openRequestList={openRequestList}
+              open={open}
+              queue={queue}
+            />
           ))}
 
         {page === "new" && (
@@ -769,6 +779,7 @@ export default function App() {
             role={role}
             open={open}
             onReview={role === "approver" ? openForReview : undefined}
+            initialFilter={requestFilter}
           />
         )}
 
@@ -779,6 +790,7 @@ export default function App() {
             role={role}
             open={open}
             onReview={openForReview}
+            initialFilter={requestFilter}
           />
         )}
 
@@ -811,8 +823,6 @@ export default function App() {
               value="Select a request before opening the review page."
             />
           ))}
-
-        {page === "signature" && <SignaturePage />}
 
         {page === "notifications" && (
           <NotificationsPage

@@ -1,8 +1,14 @@
 export type AppRole = "STUDENT" | "PROFESSOR" | "ADVISER" | "CHAIRPERSON" | "DEAN" | "REGISTRAR" | "ADMIN" | "WITHDRAW_CONTROLLER" | "WITHDRAW_PROFESSOR" | "ADD_CONTROLLER" | "CLOSED_SUBJECT_INSTRUCTOR"
 
 export type Role = "student" | "approver"
-export type Page = "login" | "dashboard" | "new" | "form" | "requests" | "processed" | "detail" | "review" | "signature" | "notifications" | "settings"
+export type Page = "login" | "dashboard" | "new" | "form" | "requests" | "processed" | "detail" | "review" | "notifications" | "settings"
 export type Status = "Pending" | "Approved" | "Rejected" | "Returned for Revision" | "Completed"
+export type RequestFilter = "All" | Status | "Returned / Rejected"
+export type LoadRevisionSubtype =
+  | "adding"
+  | "withdrawal"
+  | "withdraw_all"
+  | "legacy"
 
 export type SubjectRow = {
   course: string
@@ -20,6 +26,7 @@ export type PermitApprovalRecord = {
 }
 
 export type LoadRevisionPermit = {
+  revisionType: LoadRevisionSubtype
   term: "1st Semester" | "2nd Semester" | "Summer Term"
   schoolYear: string
   familyName: string

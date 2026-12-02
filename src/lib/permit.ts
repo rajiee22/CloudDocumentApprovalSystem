@@ -6,7 +6,93 @@ import type {
   WorkflowProgress,
   WorkflowStep,
 } from "./requests"
-import type { LoadRevisionPermit, PermitApprovalRecord } from "../types"
+import type {
+  LoadRevisionPermit,
+  LoadRevisionSubtype,
+  PermitApprovalRecord,
+} from "../types"
+
+export function getLoadRevisionSubtype(
+  details: Pick<LoadRevisionDetails, "revision_type" | "subjects">,
+): LoadRevisionSubtype {
+  if (details.revision_type) return details.revision_type
+
+  const hasWithdrawals = details.subjects.some(
+    (subject) => subject.revision_action === "WITHDRAW",
+  )
+  const hasAdditions = details.subjects.some(
+    (subject) => subject.revision_action === "ADD",
+  )
+
+  if (hasWithdrawals && hasAdditions) return "legacy"
+  if (hasWithdrawals) return "withdrawal"
+  if (hasAdditions) return "adding"
+  return "legacy"
+}
+
+export function getLoadRevisionSubtypeLabel(
+  subtype: LoadRevisionSubtype,
+): string {
+  switch (subtype) {
+    case "adding":
+      return "Adding of Subjects"
+    case "withdrawal":
+      return "Withdrawal of Subjects"
+    case "withdraw_all":
+      return "Withdrawal of All Enrolled Subjects"
+    case "legacy":
+      return "Existing combined request"
+  }
+}
+
+export function getLoadRevisionSubtypeWindow(
+  subtype: LoadRevisionSubtype,
+): string {
+  if (subtype === "adding") return "Allowed during Weeks 2–3."
+  if (subtype === "legacy") return "Previously submitted combined format."
+  return "Allowed until Midterms."
+}
+
+export function toLoadRevisionSubmission(permit: LoadRevisionPermit) {
+  const isLegacy = permit.revisionType === "legacy"
+  const includesWithdrawals =
+    isLegacy || permit.revisionType === "withdrawal"
+  const includesAdditions = isLegacy || permit.revisionType === "adding"
+
+  return {
+    revisionType: isLegacy ? undefined : permit.revisionType,
+    term: permit.term,
+    schoolYear: permit.schoolYear,
+    permitDate: permit.permitDate,
+    professor: permit.professor,
+    professorUserId: permit.professorUserId,
+    collegeDean: permit.collegeDean,
+    departmentChairperson: permit.departmentChairperson,
+    withdraw: includesWithdrawals
+      ? permit.withdraw.map((subject) => ({
+          course: subject.course,
+          title: subject.title,
+          units: Number(subject.units),
+          closed: false,
+        }))
+      : [],
+    add: includesAdditions
+      ? permit.add.map((subject) => ({
+          course: subject.course,
+          title: subject.title,
+          units: Number(subject.units),
+          closed: Boolean(subject.closed),
+        }))
+      : [],
+    loadBeforeUnits: Number(permit.loadBeforeUnits),
+    loadBeforeHours: Number(permit.loadBeforeHours),
+    loadAfterUnits: Number(permit.loadAfterUnits),
+    loadAfterHours: Number(permit.loadAfterHours),
+    conflict: permit.conflict,
+    dissolved: permit.dissolved,
+    otherReason: permit.otherReason,
+  }
+}
 
 function workflowSlot(step: WorkflowStep): string | null {
   const text = `${step.roleCode ?? ""} ${step.roleName} ${step.stepName}`
@@ -80,8 +166,11 @@ export function mapLoadRevisionToPermit(
   details: LoadRevisionDetails,
   student: RequestDetail["student"],
 ): LoadRevisionPermit {
+  const revisionType = getLoadRevisionSubtype(details)
+
   return {
     ...defaultPermit,
+    revisionType,
     term: details.academic_term as LoadRevisionPermit["term"],
     schoolYear: details.school_year,
     familyName: details.family_name || student.familyName || "",

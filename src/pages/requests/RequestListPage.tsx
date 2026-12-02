@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { RequestItem, Role } from "../../types";
+import type { RequestFilter, RequestItem, Role } from "../../types";
 import { Icon } from "../../components/ui";
 import { RequestTable } from "../../components/requests/RequestTable";
 
@@ -11,21 +11,28 @@ export function RequestsPage({
   mode = "student",
   open,
   onReview,
+  initialFilter,
 }: {
   data: RequestItem[];
   role: Role;
   mode?: RequestListMode;
   open: (r: RequestItem) => void;
   onReview?: (r: RequestItem) => void;
+  initialFilter?: RequestFilter;
 }) {
-  const [filter, setFilter] = useState(mode === "pending" ? "Pending" : "All");
+  const [filter, setFilter] = useState<RequestFilter>(
+    initialFilter ?? (mode === "pending" ? "Pending" : "All"),
+  );
   const [search, setSearch] = useState("");
 
   const list = useMemo(
     () =>
       data.filter(
         (r) =>
-          (filter === "All" || r.status === filter) &&
+          (filter === "All" ||
+            (filter === "Returned / Rejected"
+              ? r.status === "Returned for Revision" || r.status === "Rejected"
+              : r.status === filter)) &&
           (r.id + r.type + r.student + r.stage)
             .toLowerCase()
             .includes(search.toLowerCase()),
@@ -33,7 +40,7 @@ export function RequestsPage({
     [data, filter, search],
   );
 
-  const filters =
+  const filters: RequestFilter[] =
     mode === "pending"
       ? ["Pending"]
       : role === "student"
@@ -46,6 +53,11 @@ export function RequestsPage({
             "Returned for Revision",
             "Completed",
           ];
+
+  const visibleFilters: RequestFilter[] =
+    mode === "pending"
+      ? filters
+      : [...filters, "Returned / Rejected"];
 
   const emptyMessage =
     mode === "pending"
@@ -72,7 +84,7 @@ export function RequestsPage({
       </div>
 
       <div className="filter-tabs">
-        {filters.map((x) => (
+        {visibleFilters.map((x) => (
           <button
             key={x}
             className={filter === x ? "active" : ""}
@@ -82,6 +94,12 @@ export function RequestsPage({
             <span>
               {x === "All"
                 ? data.length
+                : x === "Returned / Rejected"
+                  ? data.filter(
+                      (r) =>
+                        r.status === "Returned for Revision" ||
+                        r.status === "Rejected",
+                    ).length
                 : data.filter((r) => r.status === x).length}
             </span>
           </button>

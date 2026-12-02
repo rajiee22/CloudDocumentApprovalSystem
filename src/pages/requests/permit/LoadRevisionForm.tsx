@@ -2,6 +2,10 @@ import { Fragment, useEffect, useState, type FormEvent } from "react"
 import type { LoadRevisionPermit } from "../../../types"
 import { Button, Field, Icon, Modal } from "../../../components/ui"
 import { defaultPermit } from "../../../data/initialData"
+import {
+  getLoadRevisionSubtypeLabel,
+  getLoadRevisionSubtypeWindow,
+} from "../../../lib/permit"
 import { SubjectEditor } from "./SubjectEditor"
 import type { AuthenticatedUser } from "../../../lib/auth"
 import {
@@ -33,6 +37,9 @@ export function LoadRevisionForm({
 
     return {
       ...defaultPermit,
+      revisionType: "adding",
+      withdraw: [{ course: "", title: "", units: "", closed: false }],
+      add: [{ course: "", title: "", units: "", closed: false }],
       familyName: studentProfile.familyName,
       givenName: studentProfile.givenName,
       middleName: studentProfile.middleName ?? "",
@@ -199,7 +206,32 @@ export function LoadRevisionForm({
       return
     }
 
-    const invalidRows = [...data.withdraw, ...data.add].some(
+    if (
+      data.revisionType === "adding" &&
+      data.add.length === 0
+    ) {
+      setError("Add at least one subject before submitting this request.")
+      return
+    }
+
+    if (
+      data.revisionType === "withdrawal" &&
+      data.withdraw.length === 0
+    ) {
+      setError("Add at least one subject to withdraw.")
+      return
+    }
+
+    const subjectsToValidate =
+      data.revisionType === "adding"
+        ? data.add
+        : data.revisionType === "withdrawal"
+          ? data.withdraw
+          : data.revisionType === "legacy"
+            ? [...data.withdraw, ...data.add]
+            : []
+
+    const invalidRows = subjectsToValidate.some(
       (row) =>
         !row.course.trim() ||
         !row.title.trim() ||
@@ -393,21 +425,124 @@ export function LoadRevisionForm({
         <section className="form-section">
           <div className="section-number">4</div>
           <div className="section-body">
-            <SubjectEditor
-              kind="withdraw"
-              rows={data.withdraw}
-              update={(rows) => set("withdraw", rows)}
-            />
+            <div className="section-title">
+              <h3>Revision type</h3>
+              <p>Choose whether you are adding or withdrawing subjects.</p>
+            </div>
+            <fieldset className="revision-type-options">
+              <legend className="sr-only">Choose revision type</legend>
+              <label
+                className={`revision-type-option ${
+                  data.revisionType === "adding" ? "selected" : ""
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="revisionType"
+                  value="adding"
+                  checked={data.revisionType === "adding"}
+                  onChange={() => set("revisionType", "adding")}
+                />
+                <span>
+                  <strong>Adding of Subjects</strong>
+                  <small>Allowed during Weeks 2–3.</small>
+                </span>
+              </label>
+              <label
+                className={`revision-type-option ${
+                  data.revisionType === "withdrawal" ||
+                  data.revisionType === "withdraw_all"
+                    ? "selected"
+                    : ""
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="revisionType"
+                  value="withdrawal"
+                  checked={
+                    data.revisionType === "withdrawal" ||
+                    data.revisionType === "withdraw_all"
+                  }
+                  onChange={() => set("revisionType", "withdrawal")}
+                />
+                <span>
+                  <strong>Withdrawal of Subjects</strong>
+                  <small>Allowed until Midterms.</small>
+                </span>
+              </label>
+            </fieldset>
+            {data.revisionType === "legacy" && (
+              <div className="revision-legacy-notice" role="status">
+                This request uses the previous combined format. Both subject
+                lists are retained unless you choose a new revision type.
+              </div>
+            )}
           </div>
         </section>
         <section className="form-section">
           <div className="section-number">5</div>
           <div className="section-body">
-            <SubjectEditor
-              kind="add"
-              rows={data.add}
-              update={(rows) => set("add", rows)}
-            />
+            {data.revisionType === "adding" && (
+              <SubjectEditor
+                kind="add"
+                rows={data.add}
+                update={(rows) => set("add", rows)}
+              />
+            )}
+            {(data.revisionType === "withdrawal" ||
+              data.revisionType === "withdraw_all") && (
+              <>
+                <label className="withdraw-all-option">
+                  <input
+                    type="checkbox"
+                    checked={data.revisionType === "withdraw_all"}
+                    onChange={(event) =>
+                      set(
+                        "revisionType",
+                        event.target.checked ? "withdraw_all" : "withdrawal",
+                      )
+                    }
+                  />
+                  <span>
+                    <strong>Withdraw All</strong>
+                    <small>
+                      Withdraw all enrolled subjects without entering them
+                      individually.
+                    </small>
+                  </span>
+                </label>
+                {data.revisionType === "withdraw_all" ? (
+                  <div className="withdraw-all-summary" role="status">
+                    <Icon name="check" size={18} />
+                    <p>
+                      <strong>All enrolled subjects will be withdrawn.</strong>
+                      No individual subject entries are required.
+                    </p>
+                  </div>
+                ) : (
+                  <SubjectEditor
+                    kind="withdraw"
+                    rows={data.withdraw}
+                    update={(rows) => set("withdraw", rows)}
+                  />
+                )}
+              </>
+            )}
+            {data.revisionType === "legacy" && (
+              <div className="legacy-subject-editors">
+                <SubjectEditor
+                  kind="withdraw"
+                  rows={data.withdraw}
+                  update={(rows) => set("withdraw", rows)}
+                />
+                <SubjectEditor
+                  kind="add"
+                  rows={data.add}
+                  update={(rows) => set("add", rows)}
+                />
+              </div>
+            )}
           </div>
         </section>
         <section className="form-section">
@@ -570,6 +705,11 @@ export function LoadRevisionForm({
             <span>Term</span>
             <strong>
               {data.term}, SY {data.schoolYear}
+            </strong>
+            <span>Revision type</span>
+            <strong>
+              {getLoadRevisionSubtypeLabel(data.revisionType)} ·{" "}
+              {getLoadRevisionSubtypeWindow(data.revisionType)}
             </strong>
             <span>College / department</span>
             <strong>

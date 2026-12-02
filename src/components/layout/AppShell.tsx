@@ -26,7 +26,6 @@ const approverNav = [
   ["dashboard", "grid", "Dashboard"],
   ["requests", "clock", "Pending Approvals"],
   ["processed", "file", "Assigned Documents"],
-  ["signature", "pen", "My E-Signature"],
   ["notifications", "bell", "Notifications"],
   ["settings", "user", "Profile"],
 ];

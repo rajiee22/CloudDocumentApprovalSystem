@@ -175,6 +175,111 @@
   min-width: 0;
 }
 
+.revision-type-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+
+.revision-type-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: white;
+  cursor: pointer;
+  transition: border-color .15s ease, background-color .15s ease;
+}
+
+.revision-type-option.selected {
+  border-color: var(--maroon);
+  background: var(--maroon-soft);
+}
+
+.revision-type-option input,
+.withdraw-all-option input {
+  margin: 3px 0 0;
+  accent-color: var(--maroon);
+  flex: 0 0 auto;
+}
+
+.revision-type-option strong,
+.revision-type-option small,
+.withdraw-all-option strong,
+.withdraw-all-option small {
+  display: block;
+}
+
+.revision-type-option strong,
+.withdraw-all-option strong {
+  font-size: 13px;
+}
+
+.revision-type-option small,
+.withdraw-all-option small {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.revision-legacy-notice {
+  margin-top: 12px;
+  padding: 11px 13px;
+  border: 1px solid #e8d9ad;
+  border-radius: 8px;
+  background: #fff9e9;
+  color: #604d24;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.withdraw-all-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 13px 15px;
+  border: 1px solid #ead3dc;
+  border-radius: 8px;
+  background: #fcf7f9;
+  cursor: pointer;
+}
+
+.withdraw-all-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 14px 16px;
+  border: 1px solid #cfe7d8;
+  border-radius: 8px;
+  background: #f0f8f3;
+  color: #244b34;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.withdraw-all-summary svg {
+  flex: 0 0 auto;
+  color: #287348;
+}
+
+.withdraw-all-summary strong {
+  display: block;
+  margin-bottom: 3px;
+}
+
+.legacy-subject-editors {
+  display: grid;
+  gap: 24px;
+}
+
 .subject-editor-head {
   display: flex;
   align-items: flex-start;
@@ -425,6 +530,34 @@
   font-size: 12px;
   font-weight: 800;
   text-align: center;
+}
+
+.permit-revision-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid #d6dbe0;
+  border-radius: 6px;
+  background: #f5f6f8;
+  font-size: 10px;
+}
+
+.permit-revision-summary span {
+  color: #59636f;
+  text-align: right;
+}
+
+.permit-withdraw-all {
+  padding: 12px 0;
+  border-bottom: 1px solid #d5d9de;
+}
+
+.permit-withdraw-all p {
+  margin-top: 5px;
+  font-size: 9px;
+  line-height: 1.4;
 }
 
 .official-header>div:nth-child(2) {
@@ -899,9 +1032,22 @@
   font-weight: 700;
 }
 
+.workflow-status.pending,
+.workflow-status.current {
+  color: #4e2536;
+  font-weight: 700;
+}
+
 .workflow-status.approved {
-  background: var(--green-soft);
-  color: var(--green);
+  background: #edf1ee;
+  color: #59665f;
+  font-weight: 400;
+}
+
+.workflow-status.completed {
+  background: #edf0f3;
+  color: #5d6772;
+  font-weight: 400;
 }
 
 .workflow-status.current {
@@ -911,7 +1057,8 @@
 
 .workflow-status.rejected {
   background: var(--red-soft);
-  color: var(--red);
+  color: #8d3c3e;
+  font-weight: 400;
 }
 
 .workflow-approvers {
@@ -938,12 +1085,50 @@
   font-size: 9px;
 }
 
+.workflow-state-active {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.workflow-state-final {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.workflow-approvers .workflow-state-active {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.workflow-approvers .workflow-state-final {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.current-approver .workflow-state-final {
+  color: var(--muted);
+  font-weight: 400;
+}
+
 .workflow-approvers .small {
   margin-top: 5px;
   line-height: 1.5;
 }
 
 @media (max-width: 600px) {
+  .revision-type-options {
+    grid-template-columns: 1fr;
+  }
+
+  .permit-revision-summary {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .permit-revision-summary span {
+    text-align: left;
+  }
+
   .workflow-step-heading {
     flex-wrap: wrap;
   }
