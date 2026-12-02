@@ -343,7 +343,7 @@ export function Detail({
       )
       const approvals = mapWorkflowToPdfApprovals(details.workflowProgress)
 
-      await downloadPermitPdf(permit, approvals, `${request.id}.pdf`)
+      await downloadPermitPdf(permit, approvals, `${request.id}.pdf`, request.id)
     } catch (err) {
       setDownloadError(
         err instanceof Error ? err.message : "Unable to generate PDF.",

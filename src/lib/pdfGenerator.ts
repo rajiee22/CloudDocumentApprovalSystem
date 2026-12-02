@@ -11,9 +11,9 @@ import type {
   SubjectRow,
 } from "../types"
 import {
-  getLoadRevisionSubtypeLabel,
-  getLoadRevisionSubtypeWindow,
-} from "./permit"
+  clearTempApprovalSignaturesForRequest,
+  getTempApprovalSignaturesForRequest,
+} from "./tempApprovalSignatures"
 
 const TEMPLATE_URL = `${import.meta.env.BASE_URL}templates/FM-MSU-IIT-RGTR-008%20Academic%20Load%20Revision%20Permit.pdf`
 const PAGE_HEIGHT = 842
@@ -154,34 +154,94 @@ function approvalFor(
   )
 }
 
-async function embedSignatureImage(pdf: PDFDocument, dataUrl: string) {
-  const match = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(
-    dataUrl,
-  )
+function dataUrlToBytes(dataUrl: string): { type: "png" | "jpeg"; bytes: Uint8Array } | null {
+  const match = /^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl)
   if (!match) return null
-
   const binary = atob(match[2])
   const bytes = new Uint8Array(binary.length)
-
   for (let index = 0; index < binary.length; index += 1) {
     bytes[index] = binary.charCodeAt(index)
   }
-
-  return match[1] === "png"
-    ? await pdf.embedPng(bytes)
-    : await pdf.embedJpg(bytes)
+  return { type: match[1] as "png" | "jpeg", bytes }
 }
+
+async function trimSignatureDataUrl(dataUrl: string): Promise<string> {
+  if (typeof document === "undefined") return dataUrl
+  const decoded = dataUrlToBytes(dataUrl)
+  if (!decoded) return dataUrl
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const image = new Image()
+      image.onload = () => resolve(image)
+      image.onerror = () => reject(new Error("signature image load failed"))
+      image.src = dataUrl
+    })
+    const canvas = document.createElement("canvas")
+    canvas.width = img.naturalWidth || img.width
+    canvas.height = img.naturalHeight || img.height
+    const ctx = canvas.getContext("2d")
+    if (!ctx) return dataUrl
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(img, 0, 0)
+    const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height)
+    let minX = width, minY = height, maxX = -1, maxY = -1
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4
+        const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3]
+        const isWhite = r > 245 && g > 245 && b > 245
+        const isTransparent = a < 10
+        if (!isWhite && !isTransparent) {
+          if (x < minX) minX = x
+          if (y < minY) minY = y
+          if (x > maxX) maxX = x
+          if (y > maxY) maxY = y
+        }
+      }
+    }
+    if (maxX < minX || maxY < minY) return dataUrl
+    const pad = Math.max(2, Math.round(Math.min(width, height) * 0.02))
+    minX = Math.max(0, minX - pad)
+    minY = Math.max(0, minY - pad)
+    maxX = Math.min(width - 1, maxX + pad)
+    maxY = Math.min(height - 1, maxY + pad)
+    const tw = maxX - minX + 1
+    const th = maxY - minY + 1
+    if (tw === width && th === height) return dataUrl
+    const out = document.createElement("canvas")
+    out.width = tw
+    out.height = th
+    const octx = out.getContext("2d")
+    if (!octx) return dataUrl
+    octx.drawImage(canvas, minX, minY, tw, th, 0, 0, tw, th)
+    return out.toDataURL(decoded.type === "png" ? "image/png" : "image/jpeg", 0.92)
+  } catch {
+    return dataUrl
+  }
+}
+
+async function embedSignatureImage(pdf: PDFDocument, dataUrl: string) {
+  const trimmed = await trimSignatureDataUrl(dataUrl)
+  const decoded = dataUrlToBytes(trimmed)
+  if (!decoded) return null
+  return decoded.type === "png"
+    ? await pdf.embedPng(decoded.bytes)
+    : await pdf.embedJpg(decoded.bytes)
+}
+
+const SIGNATURE_MAX_W = 180
+const SIGNATURE_MAX_H = 65
 
 async function drawApprovalSignature(
   pdf: PDFDocument,
   page: PDFPage,
-  font: PDFFont,
+  _font: PDFFont,
   approval: PermitApprovalRecord | undefined,
   x: number,
   top: number,
-  maxWidth: number,
-  maxHeight: number,
-  placeholder: string | null = null,
+  availableWidth: number,
+  availableHeight: number,
+  _placeholder: string | null = null,
 ): Promise<void> {
   const isApproved = approval?.status === "Approved"
 
@@ -189,13 +249,18 @@ async function drawApprovalSignature(
     const image = await embedSignatureImage(pdf, approval.signatureDataUrl)
 
     if (image) {
-      const scale = Math.min(maxWidth / image.width, maxHeight / image.height)
+      // Target 180x65pt max; clamp to available area to avoid overlap.
+      const boxW = Math.min(availableWidth, SIGNATURE_MAX_W)
+      const boxH = Math.min(availableHeight, SIGNATURE_MAX_H)
+      const scale = Math.min(boxW / image.width, boxH / image.height)
       const width = image.width * scale
       const height = image.height * scale
+      const drawX = x + (boxW - width) / 2
+      const drawYTop = top + (boxH - height) / 2
 
       page.drawImage(image, {
-        x,
-        y: PAGE_HEIGHT - (top + height),
+        x: drawX,
+        y: PAGE_HEIGHT - (drawYTop + height),
         width,
         height,
       })
@@ -203,31 +268,9 @@ async function drawApprovalSignature(
     }
   }
 
-  if (!placeholder) return
-
-  if (isApproved) {
-    drawText(page, font, "E-APPROVED", x, top, {
-      size: 6.5,
-      maxWidth,
-      color: MUTED,
-    })
-    return
-  }
-
-  if (approval?.status === "Rejected") {
-    drawText(page, font, "REJECTED", x, top, {
-      size: 6.5,
-      maxWidth,
-      color: MUTED,
-    })
-    return
-  }
-
-  drawText(page, font, placeholder, x, top, {
-    size: 7.5,
-    maxWidth,
-    color: MUTED,
-  })
+  // No signature image available. Do not add status/placeholder text that is
+  // not part of the original template; leave the signature area blank.
+  return
 }
 
 function drawSubjectRow(
@@ -290,10 +333,67 @@ function drawSubjectRow(
   }
 }
 
+function mergeTempSignatures(
+  approvals: PermitApprovalRecord[],
+  tempSignatures: Record<string, string>,
+  permit: LoadRevisionPermit,
+): PermitApprovalRecord[] {
+  const merged = approvals.map((a) => {
+    const temp = tempSignatures[a.key]
+    if (temp) {
+      const isProf = a.key === "Professor" || /^Withdraw Professor \d+$/i.test(a.key)
+      return {
+        ...a,
+        signatureDataUrl: temp,
+        status: a.status === "Approved" ? a.status : "Approved",
+        printedName: a.printedName || (isProf ? permit.professor : ""),
+      }
+    }
+    return a
+  })
+  for (const [key, dataUrl] of Object.entries(tempSignatures)) {
+    if (!merged.some((a) => a.key === key)) {
+      const printedName =
+        key === "Professor" || /^Withdraw Professor \d+$/i.test(key)
+          ? permit.professor
+          : ""
+      merged.push({
+        key,
+        printedName,
+        status: "Approved",
+        approvedAt: null,
+        signatureDataUrl: dataUrl,
+      })
+    }
+  }
+  // If a generic/row professor temp signature exists, make it discoverable by both keys.
+  const profKeys = Object.keys(tempSignatures).filter((k) => k === "Professor" || /^Withdraw Professor \d+$/i.test(k))
+  for (const pk of profKeys) {
+    const dataUrl = tempSignatures[pk]
+    const printedName = permit.professor || merged.find((a) => a.key === pk)?.printedName || ""
+    for (const alias of ["Professor", "Withdraw Professor 1"]) {
+      if (!merged.some((a) => a.key === alias)) {
+        merged.push({ key: alias, printedName, status: "Approved", approvedAt: null, signatureDataUrl: dataUrl })
+      } else {
+        const idx = merged.findIndex((a) => a.key === alias)
+        if (idx >= 0 && !merged[idx].signatureDataUrl) {
+          merged[idx] = { ...merged[idx], signatureDataUrl: dataUrl, status: "Approved", printedName: merged[idx].printedName || printedName }
+        }
+      }
+    }
+  }
+  return merged
+}
+
 export async function generatePermitPdf(
   permit: LoadRevisionPermit,
   approvals: PermitApprovalRecord[] = [],
+  referenceNumber?: string,
 ): Promise<Uint8Array> {
+  const tempSignatures = referenceNumber
+    ? getTempApprovalSignaturesForRequest(referenceNumber)
+    : {}
+  approvals = mergeTempSignatures(approvals, tempSignatures, permit)
   const response = await fetch(TEMPLATE_URL)
   if (!response.ok) {
     throw new Error(`Unable to load PDF template (${response.status})`)
@@ -329,29 +429,15 @@ export async function generatePermitPdf(
   drawText(page, font, permit.department, 270, 220, { size: 9, maxWidth: 176 })
   drawText(page, font, permit.courseYear, 455, 220, { size: 9, maxWidth: 110 })
 
-  drawText(
-    page,
-    font,
-    `REVISION TYPE: ${getLoadRevisionSubtypeLabel(permit.revisionType)}`,
-    67,
-    244,
-    { size: 8.5, maxWidth: 490 },
-  )
-  drawText(
-    page,
-    font,
-    getLoadRevisionSubtypeWindow(permit.revisionType),
-    67,
-    255,
-    { size: 8, maxWidth: 490, color: MUTED },
-  )
-
   const professorApproval = approvalFor(approvals, "Professor")
-  const professorName = professorApproval?.printedName || permit.professor
+  const professorName =
+    professorApproval?.printedName ||
+    approvals.find((a) => /^Withdraw Professor \d+$/i.test(a.key) && a.printedName)?.printedName ||
+    permit.professor ||
+    signature(permit, "Professor") ||
+    signature(permit, "Withdraw Professor 1")
   const withdrawalSubjects =
-    permit.revisionType === "adding" || permit.revisionType === "withdraw_all"
-      ? []
-      : permit.withdraw
+    permit.revisionType === "withdraw_all" ? [] : permit.withdraw
   const additionSubjects =
     permit.revisionType === "withdrawal" ||
     permit.revisionType === "withdraw_all"
@@ -359,9 +445,15 @@ export async function generatePermitPdf(
       : permit.add
   const withdrawTops = [270.8, 287.1, 301.6, 315.3, 330.1, 344.4]
 
-  for (const [index, row] of withdrawalSubjects
-    .slice(0, withdrawTops.length)
-    .entries()) {
+  // For adding/legacy, Part 4 professor field should still be filled even with no withdraw rows.
+  const withdrawRows =
+    withdrawalSubjects.length > 0
+      ? withdrawalSubjects.slice(0, withdrawTops.length)
+      : permit.revisionType === "adding" || permit.revisionType === "legacy"
+        ? [{ course: "", title: "", units: "", closed: false }]
+        : []
+
+  for (const [index, row] of withdrawRows.entries()) {
     const top = withdrawTops[index]
     const controllerApproval = approvalFor(
       approvals,
@@ -372,46 +464,68 @@ export async function generatePermitPdf(
       `Withdraw Professor ${index + 1}`,
     )
 
-    drawSubjectRow(
-      page,
-      font,
-      row,
-      top,
-      {
-        course: [67, 141],
-        title: [145, 354],
-        units: [358, 391],
-        controller: [396, 476],
-        professor: [481, 562],
-      },
-      {
-        controller:
-          controllerApproval?.printedName ??
-          signature(permit, `Withdraw Controller ${index + 1}`),
-        professor: rowProfessorApproval?.printedName || professorName,
-      },
-    )
+    const hasSubjectData = Boolean(row.course || row.title || row.units)
+    if (hasSubjectData) {
+      drawSubjectRow(
+        page,
+        font,
+        row,
+        top,
+        {
+          course: [67, 141],
+          title: [145, 354],
+          units: [358, 391],
+          controller: [396, 476],
+          professor: [481, 562],
+        },
+        {
+          controller:
+            controllerApproval?.printedName ??
+            signature(permit, `Withdraw Controller ${index + 1}`),
+          professor: rowProfessorApproval?.printedName || professorName,
+        },
+      )
+
+      await drawApprovalSignature(
+        pdf,
+        page,
+        font,
+        controllerApproval,
+        393,
+        top - 4,
+        86,
+        22,
+      )
+    }
 
     await drawApprovalSignature(
       pdf,
       page,
       font,
-      controllerApproval,
-      443,
-      top,
-      31,
-      9,
-    )
-    await drawApprovalSignature(
-      pdf,
-      page,
-      font,
       rowProfessorApproval ?? (index === 0 ? professorApproval : undefined),
-      530,
-      top,
-      30,
-      9,
+      478,
+      top - 4,
+      87,
+      22,
+      null,
     )
+    // Redraw printed names above signature image to preserve readability
+    if (hasSubjectData) {
+      const controllerName =
+        controllerApproval?.printedName ??
+        signature(permit, `Withdraw Controller ${index + 1}`)
+      drawText(page, font, controllerName, 396, top, {
+        size: 7.5,
+        maxWidth: 80,
+      })
+    }
+    const profName = rowProfessorApproval?.printedName || professorName
+    if (profName) {
+      drawText(page, font, profName, 481, top, {
+        size: 7.5,
+        maxWidth: 81,
+      })
+    }
   }
 
   const addTops = [414.6, 428.6, 443.1, 458.1]
@@ -448,10 +562,19 @@ export async function generatePermitPdf(
       page,
       font,
       controllerApproval,
-      525,
+      458,
+      top - 4,
+      106,
+      22,
+    )
+    drawText(
+      page,
+      font,
+      controllerApproval?.printedName ??
+        signature(permit, `Add Controller ${index + 1}`),
+      461,
       top,
-      35,
-      9,
+      { size: 7.5, maxWidth: 101 },
     )
   }
 
@@ -473,21 +596,20 @@ export async function generatePermitPdf(
       approval?.printedName ??
       signature(permit, `Closed Instructor ${index + 1}`)
 
-    drawText(page, font, name, x, 484, {
-      size: 8.5,
-      maxWidth: width - x - 32,
-    })
-
     await drawApprovalSignature(
       pdf,
       page,
       font,
       approval,
-      width - 30,
-      484,
-      28,
-      9,
+      x,
+      476,
+      width - x,
+      22,
     )
+    drawText(page, font, name, x, 484, {
+      size: 7.5,
+      maxWidth: width - x - 4,
+    })
   }
 
   drawText(page, font, permit.loadBeforeUnits, 67, 535.5, {
@@ -570,27 +692,24 @@ export async function generatePermitPdf(
   for (const line of approvalLines) {
     const approval = approvalFor(approvals, line.key)
 
+    // Place signature above the "Signature over Printed Name" template label.
+    await drawApprovalSignature(
+      pdf,
+      page,
+      font,
+      approval,
+      line.signatureX - 20,
+      line.nameTop - 14,
+      180,
+      22,
+    )
     drawText(
       page,
       font,
       approval?.printedName ?? "",
       line.nameX,
       line.nameTop,
-      {
-        size: 9,
-        maxWidth: line.nameWidth,
-      },
-    )
-    await drawApprovalSignature(
-      pdf,
-      page,
-      font,
-      approval,
-      line.signatureX,
-      line.signatureTop,
-      line.signatureWidth,
-      11,
-      "PENDING",
+      { size: 9, maxWidth: line.nameWidth },
     )
 
     if (approval?.status === "Approved" && approval.approvedAt) {
@@ -615,18 +734,25 @@ export async function downloadPermitPdf(
   permit: LoadRevisionPermit,
   approvals: PermitApprovalRecord[] = [],
   fileName = "academic-load-revision-permit.pdf",
+  referenceNumber?: string,
 ): Promise<void> {
-  const bytes = await generatePermitPdf(permit, approvals)
-  const url = URL.createObjectURL(
-    new Blob([new Uint8Array(bytes)], {
-      type: "application/pdf",
-    }),
-  )
-  const link = document.createElement("a")
-  link.href = url
-  link.download = fileName
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  URL.revokeObjectURL(url)
+  const bytes = await generatePermitPdf(permit, approvals, referenceNumber)
+  try {
+    const url = URL.createObjectURL(
+      new Blob([new Uint8Array(bytes)], {
+        type: "application/pdf",
+      }),
+    )
+    const link = document.createElement("a")
+    link.href = url
+    link.download = fileName
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  } finally {
+    if (referenceNumber) {
+      clearTempApprovalSignaturesForRequest(referenceNumber)
+    }
+  }
 }

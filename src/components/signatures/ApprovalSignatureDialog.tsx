@@ -1,19 +1,12 @@
 import { useEffect, useRef, useState } from "react"
 
 import { Button, Icon, Modal } from "../../components/ui"
-import {
-  getMySignature,
-  getMySignatureImage,
-  saveMySignature,
-  type SignatureMetadata,
-} from "../../lib/signatures"
 
 type SignatureMime = "image/png" | "image/jpeg"
-type Stage = "checking" | "capture" | "review"
+
 type Candidate = {
   mimeType: SignatureMime
-  base64: string
-  url: string
+  dataUrl: string
 }
 
 const MAX_SIGNATURE_BYTES = 2 * 1024 * 1024
@@ -48,7 +41,7 @@ export function ApprovalSignatureDialog({
 }: {
   requestId: string
   onClose: () => void
-  onApprove: () => Promise<boolean>
+  onApprove: (signatureDataUrl: string) => Promise<boolean>
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -56,110 +49,46 @@ export function ApprovalSignatureDialog({
   const hasInkRef = useRef(false)
   const lastPointRef = useRef<{ x: number; y: number } | null>(null)
   const candidateUrlRef = useRef<string | null>(null)
-  const storedUrlRef = useRef<string | null>(null)
-  const mountedRef = useRef(false)
-  const savingRef = useRef(false)
-  const verifyingRef = useRef(false)
   const submittingRef = useRef(false)
 
-  const [stage, setStage] = useState<Stage>("checking")
   const [error, setError] = useState("")
   const [tab, setTab] = useState<"draw" | "upload">("draw")
   const [brushSize, setBrushSize] = useState(4)
   const [hasInk, setHasInk] = useState(false)
-  const [signature, setSignature] = useState<SignatureMetadata | null>(null)
-  const [storedUrl, setStoredUrl] = useState<string | null>(null)
   const [candidate, setCandidate] = useState<Candidate | null>(null)
-  const [saving, setSaving] = useState(false)
-  const [verifying, setVerifying] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
-  const busy = saving || verifying || submitting
+  const busy = submitting
 
-  function updateCandidate(next: Candidate | null) {
-    if (candidateUrlRef.current && candidateUrlRef.current !== next?.url) {
+  function clearCandidate() {
+    if (candidateUrlRef.current) {
       URL.revokeObjectURL(candidateUrlRef.current)
+      candidateUrlRef.current = null
     }
-
-    candidateUrlRef.current = next?.url ?? null
-    setCandidate(next)
+    setCandidate(null)
   }
 
-  function updateStoredUrl(next: string | null) {
-    if (storedUrlRef.current && storedUrlRef.current !== next) {
-      URL.revokeObjectURL(storedUrlRef.current)
+  function resetAllTemporaryData() {
+    clearCandidate()
+    drawingRef.current = false
+    hasInkRef.current = false
+    lastPointRef.current = null
+    setHasInk(false)
+    setError("")
+    setBrushSize(4)
+    setTab("draw")
+    const canvas = canvasRef.current
+    const context = canvas?.getContext("2d")
+    if (canvas && context) {
+      context.clearRect(0, 0, canvas.width, canvas.height)
     }
-
-    storedUrlRef.current = next
-    setStoredUrl(next)
-  }
-
-  async function verifyStoredSignature(): Promise<SignatureMetadata | null> {
-    const metadata = await getMySignature()
-
-    if (!metadata) {
-      return null
-    }
-
-    const blob = await getMySignatureImage()
-    const url = URL.createObjectURL(blob)
-
-    if (mountedRef.current) {
-      updateStoredUrl(url)
-      setSignature(metadata)
-    } else {
-      URL.revokeObjectURL(url)
-    }
-
-    return metadata
   }
 
   useEffect(() => {
-    let active = true
-    mountedRef.current = true
-
-    async function loadSignature() {
-      setStage("checking")
-      setError("")
-
-      try {
-        const metadata = await verifyStoredSignature()
-
-        if (!active) return
-
-        if (metadata) {
-          setStage("review")
-        } else {
-          setSignature(null)
-          updateStoredUrl(null)
-          setStage("capture")
-        }
-      } catch (err) {
-        if (!active) return
-
-        setSignature(null)
-        updateStoredUrl(null)
-        setStage("capture")
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Unable to verify your saved signature.",
-        )
-      }
-    }
-
-    void loadSignature()
-
     return () => {
-      active = false
-      mountedRef.current = false
-
       if (candidateUrlRef.current) {
         URL.revokeObjectURL(candidateUrlRef.current)
-      }
-
-      if (storedUrlRef.current) {
-        URL.revokeObjectURL(storedUrlRef.current)
+        candidateUrlRef.current = null
       }
     }
   }, [])
@@ -207,6 +136,7 @@ export function ApprovalSignatureDialog({
     hasInkRef.current = true
     setHasInk(true)
     setError("")
+    clearCandidate()
   }
 
   function handlePointerMove(event: React.PointerEvent<HTMLCanvasElement>) {
@@ -280,7 +210,7 @@ export function ApprovalSignatureDialog({
     hasInkRef.current = false
     lastPointRef.current = null
     setHasInk(false)
-    updateCandidate(null)
+    clearCandidate()
   }
 
   async function previewDrawing() {
@@ -309,9 +239,13 @@ export function ApprovalSignatureDialog({
       }
 
       const base64 = await blobToBase64(blob)
-      const url = URL.createObjectURL(blob)
-
-      updateCandidate({ mimeType: "image/png", base64, url })
+      const dataUrl = `data:image/png;base64,${base64}`
+      const previewUrl = URL.createObjectURL(blob)
+      if (candidateUrlRef.current) {
+        URL.revokeObjectURL(candidateUrlRef.current)
+      }
+      candidateUrlRef.current = previewUrl
+      setCandidate({ mimeType: "image/png", dataUrl })
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Unable to preview the signature.",
@@ -336,12 +270,15 @@ export function ApprovalSignatureDialog({
 
     try {
       const base64 = await blobToBase64(file)
-      const url = URL.createObjectURL(file)
-
-      updateCandidate({
+      const dataUrl = `data:${file.type};base64,${base64}`
+      const previewUrl = URL.createObjectURL(file)
+      if (candidateUrlRef.current) {
+        URL.revokeObjectURL(candidateUrlRef.current)
+      }
+      candidateUrlRef.current = previewUrl
+      setCandidate({
         mimeType: file.type as SignatureMime,
-        base64,
-        url,
+        dataUrl,
       })
       setTab("upload")
     } catch (err) {
@@ -353,78 +290,25 @@ export function ApprovalSignatureDialog({
     }
   }
 
-  async function saveSignature() {
-    if (!candidate || savingRef.current || busy) return
-
-    savingRef.current = true
-    setSaving(true)
-    setError("")
-
-    try {
-      const saved = await saveMySignature(candidate.mimeType, candidate.base64)
-      const verified = await verifyStoredSignature()
-
-      if (!verified || verified.signatureId !== saved.signatureId) {
-        throw new Error(
-          "The signature could not be verified after saving. Please try again.",
-        )
-      }
-
-      updateCandidate(null)
-      clearDrawing()
-      setStage("review")
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Unable to save your signature.",
-      )
-    } finally {
-      savingRef.current = false
-      setSaving(false)
-    }
-  }
-
   async function confirmApproval() {
-    if (submittingRef.current || verifyingRef.current || savingRef.current) {
+    if (!candidate) {
+      setError("Please draw or upload your signature before approving.")
       return
     }
-
-    setError("")
-    verifyingRef.current = true
-    setVerifying(true)
-
-    try {
-      const metadata = await verifyStoredSignature()
-
-      if (!metadata) {
-        setSignature(null)
-        updateStoredUrl(null)
-        setStage("capture")
-        setError(
-          "Your saved signature is no longer available. Please provide one.",
-        )
-        return
-      }
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to verify your signature before approval.",
-      )
-      return
-    } finally {
-      verifyingRef.current = false
-      setVerifying(false)
-    }
+    if (submittingRef.current) return
 
     submittingRef.current = true
     setSubmitting(true)
+    setError("")
 
     try {
-      const approved = await onApprove()
-
+      const approved = await onApprove(candidate.dataUrl)
       if (!approved) {
         setError("The approval could not be submitted. Please try again.")
+        return
       }
+      resetAllTemporaryData()
+      onClose()
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Unable to submit the approval.",
@@ -435,258 +319,182 @@ export function ApprovalSignatureDialog({
     }
   }
 
-  const title =
-    stage === "review"
-      ? "Confirm approval with your signature"
-      : stage === "checking"
-        ? "Checking your e-signature"
-        : "E-signature required"
+  const title = "E-signature required"
 
   return (
     <Modal
-      title={`${title} · ${requestId}`}
+      title={`${title} ? ${requestId}`}
       className="signature-modal"
       close={() => {
-        if (!busy) onClose()
+        if (!busy) {
+          resetAllTemporaryData()
+          onClose()
+        }
       }}
     >
-      {stage === "checking" && (
-        <div className="signature-checking" role="status">
-          <span className="mini-spinner" />
-          <span>
-            Checking the secure signature service for your saved e-signature...
-          </span>
+      <p className="approval-signature-lead">
+        Choose how to provide your approval signature. This signature is used
+        only for this approval and is not saved anywhere.
+      </p>
+
+      <div className="signature-tabs">
+        <button
+          className={tab === "draw" ? "active" : ""}
+          onClick={() => {
+            setTab("draw")
+            setError("")
+          }}
+          disabled={busy}
+        >
+          <Icon name="pen" size={17} /> Draw E-Signature
+        </button>
+
+        <button
+          className={tab === "upload" ? "active" : ""}
+          onClick={() => {
+            setTab("upload")
+            setError("")
+          }}
+          disabled={busy}
+        >
+          <Icon name="upload" size={17} /> Upload Signature
+        </button>
+      </div>
+
+      {tab === "draw" ? (
+        <div className="signature-pad">
+          <div className="signature-brush-control">
+            <label htmlFor="approval-signature-brush">
+              Brush thickness: {brushSize}px
+            </label>
+
+            <input
+              id="approval-signature-brush"
+              type="range"
+              min="1"
+              max="14"
+              step="1"
+              value={brushSize}
+              onChange={(event) => setBrushSize(Number(event.target.value))}
+              disabled={busy}
+            />
+          </div>
+
+          <canvas
+            ref={canvasRef}
+            width={1800}
+            height={500}
+            aria-label="Draw your e-signature"
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerUp}
+            onPointerCancel={handlePointerUp}
+            style={{
+              display: "block",
+              width: "100%",
+              height: "150px",
+              touchAction: "none",
+              cursor: "crosshair",
+            }}
+          />
+
+          <div className="pad-line" />
+
+          <small>
+            Draw using your mouse, touchscreen, or stylus, then preview the
+            signature.
+          </small>
+        </div>
+      ) : (
+        <label
+          className="upload-zone"
+          onDragOver={(event) => event.preventDefault()}
+          onDrop={(event) => {
+            event.preventDefault()
+            void handleFile(event.dataTransfer.files?.[0])
+          }}
+        >
+          <Icon name="upload" size={30} />
+          <strong>Drop your signature image here</strong>
+          <span>or click to browse ? PNG or JPG up to 2 MB</span>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg"
+            disabled={busy}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0]
+              event.currentTarget.value = ""
+              void handleFile(file)
+            }}
+          />
+        </label>
+      )}
+
+      {candidate && (
+        <div className="approval-signature-preview">
+          <span className="eyebrow">Signature preview (temporary)</span>
+
+          <div className="preview-sign compact">
+            <img src={candidate.dataUrl} alt="Signature preview" />
+          </div>
+
+          <div className="modal-actions compact">
+            {tab === "draw" ? (
+              <Button variant="secondary" onClick={clearDrawing} disabled={busy}>
+                Redraw
+              </Button>
+            ) : (
+              <Button
+                variant="secondary"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={busy}
+              >
+                Replace image
+              </Button>
+            )}
+            <Button variant="ghost" onClick={clearDrawing} disabled={busy}>
+              Remove
+            </Button>
+          </div>
         </div>
       )}
 
-      {stage === "capture" && (
-        <>
-          <p className="approval-signature-lead">
-            An e-signature is required before approval. Draw your signature or
-            upload an image; it will be encrypted and stored on your account.
-          </p>
-
-          <div className="signature-tabs">
-            <button
-              className={tab === "draw" ? "active" : ""}
-              onClick={() => {
-                setTab("draw")
-                setError("")
-              }}
-              disabled={busy}
-            >
-              <Icon name="pen" size={17} /> Draw signature
-            </button>
-
-            <button
-              className={tab === "upload" ? "active" : ""}
-              onClick={() => {
-                setTab("upload")
-                setError("")
-              }}
-              disabled={busy}
-            >
-              <Icon name="upload" size={17} /> Upload image
-            </button>
-          </div>
-
-          {tab === "draw" ? (
-            <div className="signature-pad">
-              <div className="signature-brush-control">
-                <label htmlFor="approval-signature-brush">
-                  Brush thickness: {brushSize}px
-                </label>
-
-                <input
-                  id="approval-signature-brush"
-                  type="range"
-                  min="1"
-                  max="14"
-                  step="1"
-                  value={brushSize}
-                  onChange={(event) => setBrushSize(Number(event.target.value))}
-                  disabled={busy}
-                />
-              </div>
-
-              <canvas
-                ref={canvasRef}
-                width={1800}
-                height={500}
-                aria-label="Draw your e-signature"
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                onPointerCancel={handlePointerUp}
-                style={{
-                  display: "block",
-                  width: "100%",
-                  height: "150px",
-                  touchAction: "none",
-                  cursor: "crosshair",
-                }}
-              />
-
-              <div className="pad-line" />
-
-              <small>
-                Draw using your mouse, touchscreen, or stylus, then preview the
-                signature.
-              </small>
-            </div>
-          ) : (
-            <label
-              className="upload-zone"
-              onDragOver={(event) => event.preventDefault()}
-              onDrop={(event) => {
-                event.preventDefault()
-                void handleFile(event.dataTransfer.files?.[0])
-              }}
-            >
-              <Icon name="upload" size={30} />
-              <strong>Drop your signature image here</strong>
-              <span>or click to browse · PNG or JPG up to 2 MB</span>
-
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/png,image/jpeg"
-                disabled={busy}
-                onChange={(event) => {
-                  const file = event.currentTarget.files?.[0]
-                  event.currentTarget.value = ""
-                  void handleFile(file)
-                }}
-              />
-            </label>
-          )}
-
-          {candidate && (
-            <div className="approval-signature-preview">
-              <span className="eyebrow">Signature preview</span>
-
-              <div className="preview-sign compact">
-                <img src={candidate.url} alt="Signature preview" />
-              </div>
-
-              <div className="modal-actions compact">
-                {candidate.mimeType === "image/png" && tab === "draw" ? (
-                  <Button
-                    variant="secondary"
-                    onClick={clearDrawing}
-                    disabled={busy}
-                  >
-                    Redraw
-                  </Button>
-                ) : (
-                  <Button
-                    variant="secondary"
-                    onClick={() => fileInputRef.current?.click()}
-                    disabled={busy}
-                  >
-                    Replace image
-                  </Button>
-                )}
-
-                <Button variant="ghost" onClick={clearDrawing} disabled={busy}>
-                  Remove
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {error && (
-            <div className="notification-error" role="alert">
-              {error}
-            </div>
-          )}
-
-          <div className="modal-actions">
-            <Button variant="secondary" onClick={onClose} disabled={busy}>
-              Cancel
-            </Button>
-
-            {tab === "draw" && hasInk && !candidate && (
-              <Button onClick={() => void previewDrawing()} disabled={busy}>
-                Preview signature
-              </Button>
-            )}
-
-            {candidate && (
-              <Button onClick={() => void saveSignature()} disabled={busy}>
-                {saving ? "Saving signature..." : "Save signature"}
-              </Button>
-            )}
-          </div>
-        </>
+      {error && (
+        <div className="notification-error" role="alert">
+          {error}
+        </div>
       )}
 
-      {stage === "review" && (
-        <>
-          <p className="approval-signature-lead">
-            Confirm this is the signature stored on your account, then approve
-            the document.
-          </p>
+      <div className="modal-actions">
+        <Button
+          variant="secondary"
+          onClick={() => {
+            if (!busy) {
+              resetAllTemporaryData()
+              onClose()
+            }
+          }}
+          disabled={busy}
+        >
+          Cancel
+        </Button>
 
-          <div className="approval-signature-preview">
-            <span className="eyebrow">Saved e-signature</span>
+        {tab === "draw" && hasInk && !candidate && (
+          <Button onClick={() => void previewDrawing()} disabled={busy}>
+            Preview signature
+          </Button>
+        )}
 
-            <div className="preview-sign compact">
-              {storedUrl ? (
-                <img src={storedUrl} alt="Saved e-signature" />
-              ) : (
-                <em>Loading signature...</em>
-              )}
-            </div>
-
-            <div className="signature-status">
-              <i />
-
-              <div>
-                <strong>Signature ready</strong>
-                <span>
-                  {signature
-                    ? `Saved ${new Date(signature.updatedAt).toLocaleString()}`
-                    : "Stored on your account"}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className="legal-note">
-            <Icon name="check" size={18} />
-
-            <p>
-              Your signature image is encrypted before storage on the backend.
-              It is not a legally verified digital signature.
-            </p>
-          </div>
-
-          {error && (
-            <div className="notification-error" role="alert">
-              {error}
-            </div>
-          )}
-
-          <div className="modal-actions">
-            <Button variant="secondary" onClick={onClose} disabled={busy}>
-              Cancel
-            </Button>
-
-            <Button
-              variant="success"
-              onClick={() => void confirmApproval()}
-              disabled={busy}
-            >
-              {submitting
-                ? "Submitting approval..."
-                : verifying
-                  ? "Verifying signature..."
-                  : "Confirm approval"}
-            </Button>
-          </div>
-        </>
-      )}
+        <Button
+          variant="success"
+          onClick={() => void confirmApproval()}
+          disabled={busy || !candidate}
+        >
+          {submitting ? "Submitting approval..." : "Confirm approval"}
+        </Button>
+      </div>
     </Modal>
   )
 }

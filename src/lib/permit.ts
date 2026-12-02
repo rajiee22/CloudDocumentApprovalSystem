@@ -94,7 +94,7 @@ export function toLoadRevisionSubmission(permit: LoadRevisionPermit) {
   }
 }
 
-function workflowSlot(step: WorkflowStep): string | null {
+export function workflowSlot(step: WorkflowStep): string | null {
   const text = `${step.roleCode ?? ""} ${step.roleName} ${step.stepName}`
 
   const numberedSlots: Array<[RegExp, string]> = [

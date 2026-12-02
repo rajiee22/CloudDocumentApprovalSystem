@@ -13,14 +13,17 @@ import {
 
 import { isLoadRevision } from "../../data/initialData"
 import { ApprovalTracker } from "../../components/requests/ApprovalTracker"
+import { ApprovalSignatureDialog } from "../../components/signatures/ApprovalSignatureDialog"
 import {
   getLoadRevisionSubtypeLabel,
   getLoadRevisionSubtypeWindow,
   mapApprovalHistoryToSignatures,
   mapLoadRevisionToPermit,
   mapWorkflowToPdfApprovals,
+  workflowSlot,
 } from "../../lib/permit"
-import { downloadPermitPdf } from "../../lib/pdfGenerator"
+import { downloadPermitPdf, generatePermitPdf } from "../../lib/pdfGenerator"
+import { setTempApprovalSignature } from "../../lib/tempApprovalSignatures"
 
 import {
   getRequestDetailsApi,
@@ -40,6 +43,7 @@ export function GenericReviewPage({
   back: () => void
 }) {
   const [dialog, setDialog] = useState<"reject" | "return" | null>(null)
+  const [showApproveSignature, setShowApproveSignature] = useState(false)
 
   const [comment, setComment] = useState("")
 
@@ -313,7 +317,7 @@ export function GenericReviewPage({
             <Button
               variant="success"
               icon="check"
-              onClick={() => void finish("Approved")}
+              onClick={() => setShowApproveSignature(true)}
             >
               Approve
             </Button>
@@ -381,11 +385,98 @@ export function GenericReviewPage({
         </Modal>
       )}
 
+      {showApproveSignature && (
+        <ApprovalSignatureDialog
+          requestId={request.id}
+          onClose={() => setShowApproveSignature(false)}
+          onApprove={async (signatureDataUrl) => {
+            const slotKey =
+              requestDetails?.workflowProgress?.currentStep
+                ? workflowSlot(requestDetails.workflowProgress.currentStep)
+                : null
+            const ok = await finish("Approved")
+            if (ok && slotKey) {
+              setTempApprovalSignature(request.id, slotKey, signatureDataUrl)
+            }
+            return ok
+          }}
+        />
+      )}
+
     </>
   )
 }
 
 export function OfficialPermitPreview({
+  permit,
+  approvals,
+  requestId,
+}: {
+  permit: LoadRevisionPermit
+  approvals?: Awaited<ReturnType<typeof mapWorkflowToPdfApprovals>>
+  requestId?: string
+}) {
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [previewError, setPreviewError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    let objectUrl: string | null = null
+
+    async function renderPreview() {
+      setPreviewError(null)
+      try {
+        const bytes = await generatePermitPdf(permit, approvals ?? [], requestId)
+        if (cancelled) return
+        objectUrl = URL.createObjectURL(
+          new Blob([new Uint8Array(bytes)], { type: "application/pdf" }),
+        )
+        setPreviewUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev)
+          return objectUrl
+        })
+      } catch (err) {
+        if (!cancelled) {
+          setPreviewError(
+            err instanceof Error ? err.message : "Unable to render preview.",
+          )
+        }
+      }
+    }
+
+    void renderPreview()
+
+    return () => {
+      cancelled = true
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+      setPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev)
+        return null
+      })
+    }
+  }, [permit, approvals, requestId])
+
+  if (previewError) {
+    return <div className="official-paper"><p>{previewError}</p></div>
+  }
+
+  if (!previewUrl) {
+    return <div className="official-paper"><p>Rendering official template preview?</p></div>
+  }
+
+  return (
+    <div className="official-paper official-paper-pdf">
+      <iframe
+        title="Official template preview"
+        src={previewUrl}
+        className="official-pdf-frame"
+      />
+    </div>
+  )
+}
+
+/** @deprecated Legacy HTML preview retained only for reference; not used. */
+export function LegacyOfficialPermitPreview({
   permit,
 }: {
   permit: LoadRevisionPermit
@@ -698,6 +789,7 @@ export function OfficialReviewPage({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [dialog, setDialog] = useState<"reject" | "return" | null>(null)
+  const [showApproveSignature, setShowApproveSignature] = useState(false)
   const [comment, setComment] = useState("")
 
   useEffect(() => {
@@ -746,6 +838,9 @@ export function OfficialReviewPage({
           signatures: mapApprovalHistoryToSignatures(details.approvalHistory),
         }
       : null)
+  const previewApprovals = mapWorkflowToPdfApprovals(
+    details?.workflowProgress ?? null,
+  )
 
   async function handleDownload() {
     if (!permit) return
@@ -756,7 +851,7 @@ export function OfficialReviewPage({
         details?.workflowProgress ?? null,
       )
 
-      await downloadPermitPdf(permit, approvals, `${request.id}.pdf`)
+      await downloadPermitPdf(permit, approvals, `${request.id}.pdf`, request.id)
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to generate PDF.")
     }
@@ -812,7 +907,11 @@ export function OfficialReviewPage({
               </div>
             </div>
 
-            <OfficialPermitPreview permit={permit} />
+            <OfficialPermitPreview
+              permit={permit}
+              approvals={previewApprovals}
+              requestId={request.id}
+            />
           </section>
 
           <aside className="review-panel">
@@ -856,7 +955,7 @@ export function OfficialReviewPage({
               <Button
                 variant="success"
                 icon="check"
-                onClick={() => void finish("Approved")}
+                onClick={() => setShowApproveSignature(true)}
               >
                 Approve
               </Button>
@@ -923,6 +1022,24 @@ export function OfficialReviewPage({
             </Button>
           </div>
         </Modal>
+      )}
+
+      {showApproveSignature && (
+        <ApprovalSignatureDialog
+          requestId={request.id}
+          onClose={() => setShowApproveSignature(false)}
+          onApprove={async (signatureDataUrl) => {
+            const slotKey =
+              details?.workflowProgress?.currentStep
+                ? workflowSlot(details.workflowProgress.currentStep)
+                : null
+            const ok = await finish("Approved")
+            if (ok && slotKey) {
+              setTempApprovalSignature(request.id, slotKey, signatureDataUrl)
+            }
+            return ok
+          }}
+        />
       )}
 
     </>
