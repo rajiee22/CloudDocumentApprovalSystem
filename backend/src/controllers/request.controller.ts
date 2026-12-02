@@ -28,6 +28,7 @@ const subjectSchema = z.object({
 
 const loadRevisionSchema = z
   .object({
+    revisionType: z.enum(["adding", "withdrawal", "withdraw_all"]).optional(),
     term: z.enum(["1st Semester", "2nd Semester", "Summer Term"]),
     schoolYear: z.string().trim().min(1).max(15),
     professor: z.string().trim().max(120).optional(),
@@ -59,6 +60,23 @@ const loadRevisionSchema = z
     {
       message: "Select at least one reason for the load revision.",
       path: ["otherReason"],
+    },
+  )
+  .refine(
+    (data) => {
+      if (!data.revisionType) return true
+      if (data.revisionType === "adding") {
+        return data.add.length > 0 && data.withdraw.length === 0
+      }
+      if (data.revisionType === "withdrawal") {
+        return data.withdraw.length > 0 && data.add.length === 0
+      }
+      return data.withdraw.length === 0 && data.add.length === 0
+    },
+    {
+      message:
+        "Provide subjects for the selected revision type, or leave subject lists empty for Withdraw All.",
+      path: ["revisionType"],
     },
   )
   .refine((data) => data.withdraw.every((subject) => !subject.closed), {
