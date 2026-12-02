@@ -1,6 +1,7 @@
 import type { LoadRevisionPermit, RequestItem } from "../types"
 
 export const defaultPermit: LoadRevisionPermit = {
+  revisionType: "legacy",
   term: "2nd Semester",
   schoolYear: "2024–2025",
   familyName: "Santos",

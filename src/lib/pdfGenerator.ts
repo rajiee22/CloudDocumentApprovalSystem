@@ -10,6 +10,10 @@ import type {
   PermitApprovalRecord,
   SubjectRow,
 } from "../types"
+import {
+  getLoadRevisionSubtypeLabel,
+  getLoadRevisionSubtypeWindow,
+} from "./permit"
 
 const TEMPLATE_URL = `${import.meta.env.BASE_URL}templates/FM-MSU-IIT-RGTR-008%20Academic%20Load%20Revision%20Permit.pdf`
 const PAGE_HEIGHT = 842
@@ -325,11 +329,37 @@ export async function generatePermitPdf(
   drawText(page, font, permit.department, 270, 220, { size: 9, maxWidth: 176 })
   drawText(page, font, permit.courseYear, 455, 220, { size: 9, maxWidth: 110 })
 
+  drawText(
+    page,
+    font,
+    `REVISION TYPE: ${getLoadRevisionSubtypeLabel(permit.revisionType)}`,
+    67,
+    244,
+    { size: 8.5, maxWidth: 490 },
+  )
+  drawText(
+    page,
+    font,
+    getLoadRevisionSubtypeWindow(permit.revisionType),
+    67,
+    255,
+    { size: 8, maxWidth: 490, color: MUTED },
+  )
+
   const professorApproval = approvalFor(approvals, "Professor")
   const professorName = professorApproval?.printedName || permit.professor
+  const withdrawalSubjects =
+    permit.revisionType === "adding" || permit.revisionType === "withdraw_all"
+      ? []
+      : permit.withdraw
+  const additionSubjects =
+    permit.revisionType === "withdrawal" ||
+    permit.revisionType === "withdraw_all"
+      ? []
+      : permit.add
   const withdrawTops = [270.8, 287.1, 301.6, 315.3, 330.1, 344.4]
 
-  for (const [index, row] of permit.withdraw
+  for (const [index, row] of withdrawalSubjects
     .slice(0, withdrawTops.length)
     .entries()) {
     const top = withdrawTops[index]
@@ -386,7 +416,9 @@ export async function generatePermitPdf(
 
   const addTops = [414.6, 428.6, 443.1, 458.1]
 
-  for (const [index, row] of permit.add.slice(0, addTops.length).entries()) {
+  for (const [index, row] of additionSubjects
+    .slice(0, addTops.length)
+    .entries()) {
     const top = addTops[index]
     const controllerApproval = approvalFor(
       approvals,
@@ -429,7 +461,7 @@ export async function generatePermitPdf(
     [291, 398],
     [404, 516],
   ]
-  const closedRows = permit.add
+  const closedRows = additionSubjects
     .map((row, index) => (row.closed ? index : -1))
     .filter((index) => index >= 0)
     .slice(0, closedColumns.length)

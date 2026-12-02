@@ -1,4 +1,5 @@
 import type { LoadRevisionPermit } from "../types"
+import { toLoadRevisionSubmission } from "./permit"
 
 const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || "http://localhost:5000"
@@ -128,38 +129,7 @@ export async function submitLoadRevisionApi(
     "/requests/load-revision",
     {
       method: "POST",
-      body: JSON.stringify({
-        term: permit.term,
-        schoolYear: permit.schoolYear,
-        permitDate: permit.permitDate,
-        professor: permit.professor,
-        professorUserId: permit.professorUserId,
-        collegeDean: permit.collegeDean,
-        departmentChairperson: permit.departmentChairperson,
-
-        withdraw: permit.withdraw.map((subject) => ({
-          course: subject.course,
-          title: subject.title,
-          units: Number(subject.units),
-          closed: false,
-        })),
-
-        add: permit.add.map((subject) => ({
-          course: subject.course,
-          title: subject.title,
-          units: Number(subject.units),
-          closed: Boolean(subject.closed),
-        })),
-
-        loadBeforeUnits: Number(permit.loadBeforeUnits),
-        loadBeforeHours: Number(permit.loadBeforeHours),
-        loadAfterUnits: Number(permit.loadAfterUnits),
-        loadAfterHours: Number(permit.loadAfterHours),
-
-        conflict: permit.conflict,
-        dissolved: permit.dissolved,
-        otherReason: permit.otherReason,
-      }),
+      body: JSON.stringify(toLoadRevisionSubmission(permit)),
     },
   )
 

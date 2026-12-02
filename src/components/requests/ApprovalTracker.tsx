@@ -34,6 +34,12 @@ function workflowMessage(status: string) {
   return "Waiting for the next assigned approver.";
 }
 
+function workflowStatusTone(status: string) {
+  return ["Approved", "Completed", "Rejected"].includes(status)
+    ? "workflow-state-final"
+    : "workflow-state-active";
+}
+
 export function ApprovalTracker({
   referenceNumber,
   progress: providedProgress,
@@ -165,7 +171,9 @@ export function ApprovalTracker({
               currentStep.approvers.map((approver) => (
                 <div key={approver.userId} className="current-approver">
                   <strong>{approver.name || "Assigned approver"}</strong>
-                  <span>{approver.status}</span>
+                  <span className={workflowStatusTone(approver.status)}>
+                    {approver.status}
+                  </span>
                 </div>
               ))
             ) : (
@@ -229,7 +237,9 @@ export function ApprovalTracker({
                 {step.approvers.map((approver) => (
                   <div key={approver.userId}>
                     <strong>{approver.name || "Assigned approver"}</strong>
-                    <span>{approver.status}</span>
+                    <span className={workflowStatusTone(approver.status)}>
+                      {approver.status}
+                    </span>
 
                     {approver.actedAt && (
                       <p className="small">Action: {formatDate(approver.actedAt)}</p>

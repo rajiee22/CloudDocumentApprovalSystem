@@ -32,6 +32,11 @@ export function RequestTable({
           {data.map((r, index) => (
             <tr
               key={`${r.id}-${r.type}-${r.date}-${index}`}
+              className={
+                r.status === "Pending" || r.status === "Returned for Revision"
+                  ? "request-row-active"
+                  : "request-row-final"
+              }
               onClick={() => onOpen(r)}
             >
               <td>

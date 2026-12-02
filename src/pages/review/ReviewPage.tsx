@@ -13,8 +13,9 @@ import {
 
 import { isLoadRevision } from "../../data/initialData"
 import { ApprovalTracker } from "../../components/requests/ApprovalTracker"
-import { ApprovalSignatureDialog } from "../../components/signatures/ApprovalSignatureDialog"
 import {
+  getLoadRevisionSubtypeLabel,
+  getLoadRevisionSubtypeWindow,
   mapApprovalHistoryToSignatures,
   mapLoadRevisionToPermit,
   mapWorkflowToPdfApprovals,
@@ -39,7 +40,6 @@ export function GenericReviewPage({
   back: () => void
 }) {
   const [dialog, setDialog] = useState<"reject" | "return" | null>(null)
-  const [approvalSignatureOpen, setApprovalSignatureOpen] = useState(false)
 
   const [comment, setComment] = useState("")
 
@@ -142,8 +142,9 @@ export function GenericReviewPage({
 
   return (
     <>
-      <button className="back-link" onClick={back}>
-        ← Back to approval queue
+      <button className="review-back-button" onClick={back}>
+        <Icon name="arrow" size={20} />
+        <span>Back to approval queue</span>
       </button>
 
       <div className="review-top">
@@ -312,7 +313,7 @@ export function GenericReviewPage({
             <Button
               variant="success"
               icon="check"
-              onClick={() => setApprovalSignatureOpen(true)}
+              onClick={() => void finish("Approved")}
             >
               Approve
             </Button>
@@ -380,13 +381,6 @@ export function GenericReviewPage({
         </Modal>
       )}
 
-      {approvalSignatureOpen && (
-        <ApprovalSignatureDialog
-          requestId={request.id}
-          onClose={() => setApprovalSignatureOpen(false)}
-          onApprove={() => finish("Approved", "")}
-        />
-      )}
     </>
   )
 }
@@ -398,6 +392,9 @@ export function OfficialPermitPreview({
 }) {
   const fullName =
     `${permit.familyName}, ${permit.givenName} ${permit.middleName}`.trim()
+  const showWithdrawal = permit.revisionType !== "adding"
+  const showAddition =
+    permit.revisionType === "adding" || permit.revisionType === "legacy"
 
   return (
     <div className="official-paper">
@@ -422,6 +419,10 @@ export function OfficialPermitPreview({
       </div>
 
       <h3>ACADEMIC LOAD REVISION PERMIT</h3>
+      <div className="permit-revision-summary">
+        <strong>{getLoadRevisionSubtypeLabel(permit.revisionType)}</strong>
+        <span>{getLoadRevisionSubtypeWindow(permit.revisionType)}</span>
+      </div>
 
       <div className="permit-part">
         <b>PART 1</b>
@@ -493,93 +494,116 @@ export function OfficialPermitPreview({
         </div>
       </div>
 
-      <div className="permit-part subject-part">
-        <b>PART 4</b>
+      {showWithdrawal && (
+        <div className="permit-part subject-part">
+          <b>PART 4</b>
 
-        <div>
-          <h4>WITHDRAW from the following subject/s:</h4>
+          <div>
+            {permit.revisionType === "withdraw_all" ? (
+              <div className="permit-withdraw-all">
+                <h4>WITHDRAW ALL ENROLLED SUBJECTS</h4>
+                <p>
+                  All enrolled subjects are being withdrawn. No subject-by-
+                  subject list is required.
+                </p>
+              </div>
+            ) : (
+              <>
+                <h4>WITHDRAW from the following subject/s:</h4>
 
-          <div className="permit-subject-head">
-            <span>COURSE NO. & SEC.</span>
-            <span>COURSE TITLE</span>
-            <span>UNITS</span>
-            <span>CONTROLLER</span>
-            <span>PROFESSOR</span>
+                <div className="permit-subject-head">
+                  <span>COURSE NO. & SEC.</span>
+                  <span>COURSE TITLE</span>
+                  <span>UNITS</span>
+                  <span>CONTROLLER</span>
+                  <span>PROFESSOR</span>
+                </div>
+
+                {permit.withdraw.map((row, index) => (
+                  <div
+                    className="permit-subject-row"
+                    key={`withdraw-${index}`}
+                  >
+                    <strong>{row.course || "—"}</strong>
+                    <strong>{row.title || "—"}</strong>
+                    <strong>{row.units || "—"}</strong>
+
+                    <PermitSignature
+                      label="Signature over Printed Name"
+                      value={
+                        permit.signatures[`Withdraw Controller ${index + 1}`]
+                      }
+                    />
+
+                    <PermitSignature
+                      label="Signature over Printed Name"
+                      value={
+                        permit.signatures[`Withdraw Professor ${index + 1}`]
+                      }
+                    />
+                  </div>
+                ))}
+
+                <p className="permit-note">
+                  Note: WITHDRAW FROM ALL SUBJECTS. Attach letter stating
+                  reason/s and file leave of absence (Form 11) if planning to
+                  enroll in the Institute within one (1) year.
+                </p>
+              </>
+            )}
           </div>
-
-          {permit.withdraw.map((row, index) => (
-            <div className="permit-subject-row" key={`withdraw-${index}`}>
-              <strong>{row.course || "—"}</strong>
-              <strong>{row.title || "—"}</strong>
-              <strong>{row.units || "—"}</strong>
-
-              <PermitSignature
-                label="Signature over Printed Name"
-                value={permit.signatures[`Withdraw Controller ${index + 1}`]}
-              />
-
-              <PermitSignature
-                label="Signature over Printed Name"
-                value={permit.signatures[`Withdraw Professor ${index + 1}`]}
-              />
-            </div>
-          ))}
-
-          <p className="permit-note">
-            Note: WITHDRAW FROM ALL SUBJECTS. Attach letter stating reason/s and
-            file leave of absence (Form 11) if planning to enroll in the
-            Institute within one (1) year.
-          </p>
         </div>
-      </div>
+      )}
 
-      <div className="permit-part subject-part">
-        <b>PART 5</b>
+      {showAddition && (
+        <div className="permit-part subject-part">
+          <b>PART 5</b>
 
-        <div>
-          <h4>ADD the following subject/s:</h4>
+          <div>
+            <h4>ADD the following subject/s:</h4>
 
-          <div className="permit-subject-head add-head">
-            <span>NO.</span>
-            <span>COURSE NO. & SEC.</span>
-            <span>COURSE TITLE</span>
-            <span>UNITS</span>
-            <span>CONTROLLER</span>
-          </div>
-
-          {permit.add.map((row, index) => (
-            <div className="permit-subject-row add-row" key={`add-${index}`}>
-              <strong>{index + 1}</strong>
-              <strong>{row.course || "—"}</strong>
-              <strong>{row.title || "—"}</strong>
-              <strong>{row.units || "—"}</strong>
-
-              <PermitSignature
-                label="Signature over Printed Name"
-                value={permit.signatures[`Add Controller ${index + 1}`]}
-              />
+            <div className="permit-subject-head add-head">
+              <span>NO.</span>
+              <span>COURSE NO. & SEC.</span>
+              <span>COURSE TITLE</span>
+              <span>UNITS</span>
+              <span>CONTROLLER</span>
             </div>
-          ))}
 
-          <h5>APPROVAL of Instructor/s for closed subject/s:</h5>
-
-          <div className="closed-approvals">
             {permit.add.map((row, index) => (
-              <PermitSignature
-                key={`closed-${index}`}
-                label={`Subject ${index + 1}${
-                  row.closed ? " · Closed" : " · Not applicable"
-                }`}
-                value={
-                  row.closed
-                    ? permit.signatures[`Closed Instructor ${index + 1}`]
-                    : undefined
-                }
-              />
+              <div className="permit-subject-row add-row" key={`add-${index}`}>
+                <strong>{index + 1}</strong>
+                <strong>{row.course || "—"}</strong>
+                <strong>{row.title || "—"}</strong>
+                <strong>{row.units || "—"}</strong>
+
+                <PermitSignature
+                  label="Signature over Printed Name"
+                  value={permit.signatures[`Add Controller ${index + 1}`]}
+                />
+              </div>
             ))}
+
+            <h5>APPROVAL of Instructor/s for closed subject/s:</h5>
+
+            <div className="closed-approvals">
+              {permit.add.map((row, index) => (
+                <PermitSignature
+                  key={`closed-${index}`}
+                  label={`Subject ${index + 1}${
+                    row.closed ? " · Closed" : " · Not applicable"
+                  }`}
+                  value={
+                    row.closed
+                      ? permit.signatures[`Closed Instructor ${index + 1}`]
+                      : undefined
+                  }
+                />
+              ))}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       <div className="permit-part">
         <b>PART 6</b>
@@ -666,7 +690,6 @@ export function OfficialReviewPage({
   finish: (
     action: Status,
     reason?: string,
-    signatureSlot?: string,
   ) => Promise<boolean>
   back: () => void
 }) {
@@ -675,7 +698,6 @@ export function OfficialReviewPage({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [dialog, setDialog] = useState<"reject" | "return" | null>(null)
-  const [approvalSignatureOpen, setApprovalSignatureOpen] = useState(false)
   const [comment, setComment] = useState("")
 
   useEffect(() => {
@@ -742,8 +764,9 @@ export function OfficialReviewPage({
 
   return (
     <>
-      <button className="back-link" onClick={back}>
-        ← Back to approval queue
+      <button className="review-back-button" onClick={back}>
+        <Icon name="arrow" size={20} />
+        <span>Back to approval queue</span>
       </button>
 
       <div className="review-top">
@@ -806,6 +829,14 @@ export function OfficialReviewPage({
                 label="Academic term"
                 value={`${permit.term}, SY ${permit.schoolYear}`}
               />
+              <Info
+                label="Revision type"
+                value={getLoadRevisionSubtypeLabel(permit.revisionType)}
+              />
+              <Info
+                label="Submission window"
+                value={getLoadRevisionSubtypeWindow(permit.revisionType)}
+              />
               <Info label="Course and year" value={permit.courseYear} />
             </div>
 
@@ -825,7 +856,7 @@ export function OfficialReviewPage({
               <Button
                 variant="success"
                 icon="check"
-                onClick={() => setApprovalSignatureOpen(true)}
+                onClick={() => void finish("Approved")}
               >
                 Approve
               </Button>
@@ -894,13 +925,6 @@ export function OfficialReviewPage({
         </Modal>
       )}
 
-      {approvalSignatureOpen && (
-        <ApprovalSignatureDialog
-          requestId={request.id}
-          onClose={() => setApprovalSignatureOpen(false)}
-          onApprove={() => finish("Approved", "")}
-        />
-      )}
     </>
   )
 }
@@ -914,7 +938,6 @@ export function ReviewPage({
   finish: (
     action: Status,
     reason?: string,
-    signatureSlot?: string,
   ) => Promise<boolean>
   back: () => void
 }) {

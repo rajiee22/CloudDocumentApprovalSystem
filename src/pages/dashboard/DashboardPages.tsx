@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import type { Page, RequestItem, Status } from "../../types";
+import type { Page, RequestFilter, RequestItem, Status } from "../../types";
 import { Button, Icon, StatusBadge } from "../../components/ui";
 import { RequestTable } from "../../components/requests/RequestTable";
 import { ApprovalTracker } from "../../components/requests/ApprovalTracker";
@@ -19,15 +19,22 @@ export function StatCard({
   icon,
   tone,
   trend,
+  onClick,
 }: {
   label: string;
   value: number;
   icon: string;
   tone: string;
   trend?: string;
+  onClick: () => void;
 }) {
   return (
-    <div className="stat-card">
+    <button
+      type="button"
+      className="stat-card"
+      onClick={onClick}
+      aria-label={`View ${label} (${value})`}
+    >
       <div className={`stat-icon ${tone}`}>
         <Icon name={icon} />
       </div>
@@ -36,7 +43,7 @@ export function StatCard({
         <strong>{value}</strong>
         {trend && <small>{trend}</small>}
       </div>
-    </div>
+    </button>
   );
 }
 
@@ -89,10 +96,15 @@ function getGreeting(): string {
 
 export function StudentDashboard({
   navigate,
+  openRequestList,
   open,
   studentName,
 }: {
   navigate: (p: Page) => void;
+  openRequestList: (
+    page: "requests" | "processed",
+    filter: RequestFilter,
+  ) => void;
   open: (r: RequestItem) => void;
   studentName: string;
 }) {
@@ -246,6 +258,7 @@ export function StudentDashboard({
           value={stats?.total ?? 0}
           icon="file"
           tone="tone-maroon"
+          onClick={() => openRequestList("requests", "All")}
         />
 
         <StatCard
@@ -253,6 +266,7 @@ export function StudentDashboard({
           value={stats?.pending ?? 0}
           icon="clock"
           tone="tone-amber"
+          onClick={() => openRequestList("requests", "Pending")}
         />
 
         <StatCard
@@ -260,6 +274,7 @@ export function StudentDashboard({
           value={stats?.approved ?? 0}
           icon="check"
           tone="tone-green"
+          onClick={() => openRequestList("requests", "Approved")}
         />
 
         <StatCard
@@ -267,6 +282,7 @@ export function StudentDashboard({
           value={(stats?.returned ?? 0) + (stats?.rejected ?? 0)}
           icon="rotate"
           tone="tone-red"
+          onClick={() => openRequestList("requests", "Returned / Rejected")}
         />
       </div>
 
@@ -371,9 +387,14 @@ export function Step({
 
 export function ApproverDashboard({
   navigate,
+  openRequestList,
   open,
 }: {
   navigate: (p: Page) => void;
+  openRequestList: (
+    page: "requests" | "processed",
+    filter: RequestFilter,
+  ) => void;
   open: (r: RequestItem) => void;
   queue?: RequestItem[];
 }) {
@@ -529,6 +550,7 @@ export function ApproverDashboard({
           value={stats?.total ?? 0}
           icon="file"
           tone="tone-maroon"
+          onClick={() => openRequestList("processed", "All")}
         />
 
         <StatCard
@@ -536,6 +558,7 @@ export function ApproverDashboard({
           value={stats?.pending ?? 0}
           icon="clock"
           tone="tone-amber"
+          onClick={() => openRequestList("requests", "Pending")}
         />
 
         <StatCard
@@ -543,6 +566,7 @@ export function ApproverDashboard({
           value={stats?.approved ?? 0}
           icon="check"
           tone="tone-green"
+          onClick={() => openRequestList("processed", "All")}
         />
 
         <StatCard
@@ -550,6 +574,7 @@ export function ApproverDashboard({
           value={(stats?.returned ?? 0) + (stats?.rejected ?? 0)}
           icon="rotate"
           tone="tone-red"
+          onClick={() => openRequestList("processed", "All")}
         />
       </div>
 
@@ -579,21 +604,6 @@ export function ApproverDashboard({
       </section>
 
       <div className="approver-foot">
-        <div className="card quick-card">
-          <div className="stat-icon tone-maroon">
-            <Icon name="pen" />
-          </div>
-
-          <div>
-            <h3>Manage your e-signature</h3>
-            <p>Review your signature settings before approving documents.</p>
-          </div>
-
-          <Button variant="secondary" onClick={() => navigate("signature")}>
-            Manage signature
-          </Button>
-        </div>
-
         <div className="card reminder">
           <Icon name="clock" />
 

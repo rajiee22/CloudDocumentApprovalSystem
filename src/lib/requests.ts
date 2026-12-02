@@ -3,6 +3,7 @@ const API_BASE_URL = (
 ).replace(/\/+$/, "")
 
 import type { LoadRevisionPermit } from "../types"
+import { toLoadRevisionSubmission } from "./permit"
 
 interface ResubmitRequestResponse {
   success: boolean
@@ -87,6 +88,7 @@ export interface WorkflowProgress {
 }
 
 export interface LoadRevisionDetails {
+  revision_type?: "adding" | "withdrawal" | "withdraw_all" | null
   academic_term: string
   school_year: string
   family_name: string
@@ -391,38 +393,7 @@ export async function resubmitLoadRevisionRequestApi(
       headers: {
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        term: permit.term,
-        schoolYear: permit.schoolYear,
-        permitDate: permit.permitDate,
-        professor: permit.professor,
-        professorUserId: permit.professorUserId,
-        collegeDean: permit.collegeDean,
-        departmentChairperson: permit.departmentChairperson,
-
-        withdraw: permit.withdraw.map((subject) => ({
-          course: subject.course,
-          title: subject.title,
-          units: Number(subject.units),
-          closed: false,
-        })),
-
-        add: permit.add.map((subject) => ({
-          course: subject.course,
-          title: subject.title,
-          units: Number(subject.units),
-          closed: Boolean(subject.closed),
-        })),
-
-        loadBeforeUnits: Number(permit.loadBeforeUnits),
-        loadBeforeHours: Number(permit.loadBeforeHours),
-        loadAfterUnits: Number(permit.loadAfterUnits),
-        loadAfterHours: Number(permit.loadAfterHours),
-
-        conflict: permit.conflict,
-        dissolved: permit.dissolved,
-        otherReason: permit.otherReason,
-      }),
+      body: JSON.stringify(toLoadRevisionSubmission(permit)),
     },
   )
 

@@ -3,6 +3,9 @@ import type { RequestItem, Role, LoadRevisionPermit } from "../../types"
 import { Button, Icon, Info, StatusBadge } from "../../components/ui"
 import { ApprovalTracker } from "../../components/requests/ApprovalTracker"
 import {
+  getLoadRevisionSubtype,
+  getLoadRevisionSubtypeLabel,
+  getLoadRevisionSubtypeWindow,
   mapLoadRevisionToPermit,
   mapWorkflowToPdfApprovals,
 } from "../../lib/permit"
@@ -45,6 +48,14 @@ function LoadRevisionInformation({
 }: {
   details: LoadRevisionDetails
 }) {
+  const revisionType = getLoadRevisionSubtype(details)
+  const withdrawalSubjects = details.subjects.filter(
+    (subject) => subject.revision_action === "WITHDRAW",
+  )
+  const additionSubjects = details.subjects.filter(
+    (subject) => subject.revision_action === "ADD",
+  )
+
   return (
     <>
       <section className="card info-card">
@@ -62,6 +73,14 @@ function LoadRevisionInformation({
           <Info label="Department" value={details.department} />
           <Info label="Course / Year" value={details.course_year} />
           <Info label="Permit date" value={details.permit_date} />
+          <Info
+            label="Revision type"
+            value={getLoadRevisionSubtypeLabel(revisionType)}
+          />
+          <Info
+            label="Submission window"
+            value={getLoadRevisionSubtypeWindow(revisionType)}
+          />
         </div>
       </section>
 
@@ -108,70 +127,78 @@ function LoadRevisionInformation({
         )}
       </section>
 
-      <section className="card info-card">
-        <div className="card-head">
-          <div>
-            <h3>Subjects to withdraw</h3>
-            <p>Subjects included in the withdrawal request.</p>
+      {revisionType !== "adding" && (
+        <section className="card info-card">
+          <div className="card-head">
+            <div>
+              <h3>
+                {revisionType === "withdraw_all"
+                  ? "Withdraw all subjects"
+                  : "Subjects to withdraw"}
+              </h3>
+              <p>Subjects included in the withdrawal request.</p>
+            </div>
           </div>
-        </div>
 
-        {details.subjects.filter(
-          (subject) => subject.revision_action === "WITHDRAW",
-        ).length === 0 ? (
-          <p className="small">No subjects submitted for withdrawal.</p>
-        ) : (
-          <div className="table-wrap">
-            <table className="request-subject-table">
-              <thead>
-                <tr>
-                  <th>Course / Section</th>
-                  <th>Subject title</th>
-                  <th>Units</th>
-                </tr>
-              </thead>
-              <tbody>
-                {details.subjects
-                  .filter((subject) => subject.revision_action === "WITHDRAW")
-                  .map((subject) => (
+          {revisionType === "withdraw_all" ? (
+            <div className="withdraw-all-summary" role="status">
+              <Icon name="check" size={18} />
+              <p>
+                <strong>All enrolled subjects are being withdrawn.</strong>
+                The student did not need to enter subjects individually.
+              </p>
+            </div>
+          ) : withdrawalSubjects.length === 0 ? (
+            <p className="small">No subjects submitted for withdrawal.</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="request-subject-table">
+                <thead>
+                  <tr>
+                    <th>Course / Section</th>
+                    <th>Subject title</th>
+                    <th>Units</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {withdrawalSubjects.map((subject) => (
                     <tr key={subject.subject_id}>
                       <td>{subject.course_number_section}</td>
                       <td>{subject.course_title}</td>
                       <td>{subject.units}</td>
                     </tr>
                   ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
 
-      <section className="card info-card">
-        <div className="card-head">
-          <div>
-            <h3>Subjects to add</h3>
-            <p>Subjects included in the addition request.</p>
+      {(revisionType === "adding" || revisionType === "legacy") && (
+        <section className="card info-card">
+          <div className="card-head">
+            <div>
+              <h3>Subjects to add</h3>
+              <p>Subjects included in the addition request.</p>
+            </div>
           </div>
-        </div>
 
-        {details.subjects.filter((subject) => subject.revision_action === "ADD")
-          .length === 0 ? (
-          <p className="small">No subjects submitted for addition.</p>
-        ) : (
-          <div className="table-wrap">
-            <table className="request-subject-table">
-              <thead>
-                <tr>
-                  <th>Course / Section</th>
-                  <th>Subject title</th>
-                  <th>Units</th>
-                  <th>Closed subject</th>
-                </tr>
-              </thead>
-              <tbody>
-                {details.subjects
-                  .filter((subject) => subject.revision_action === "ADD")
-                  .map((subject) => (
+          {additionSubjects.length === 0 ? (
+            <p className="small">No subjects submitted for addition.</p>
+          ) : (
+            <div className="table-wrap">
+              <table className="request-subject-table">
+                <thead>
+                  <tr>
+                    <th>Course / Section</th>
+                    <th>Subject title</th>
+                    <th>Units</th>
+                    <th>Closed subject</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {additionSubjects.map((subject) => (
                     <tr key={subject.subject_id}>
                       <td>{subject.course_number_section}</td>
                       <td>{subject.course_title}</td>
@@ -179,11 +206,12 @@ function LoadRevisionInformation({
                       <td>{subject.is_closed_subject ? "Yes" : "No"}</td>
                     </tr>
                   ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
     </>
   )
 }
