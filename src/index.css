@@ -1501,6 +1501,89 @@ tbody tr:hover {
   color: var(--muted);
 }
 
+.revision-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+.revision-choice-card {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  width: 100%;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: white;
+  color: var(--ink);
+  text-align: left;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  transition: border-color .15s ease, transform .15s ease;
+}
+
+.revision-choice-card:hover {
+  border-color: var(--maroon);
+  transform: translateY(-2px);
+}
+
+.revision-choice-card:focus-visible {
+  outline: 3px solid rgba(134,31,65,.25);
+  outline-offset: 3px;
+}
+
+.revision-choice-card > svg {
+  flex: 0 0 auto;
+  color: var(--maroon);
+}
+
+.revision-choice-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 46px;
+  width: 46px;
+  height: 46px;
+  border-radius: 12px;
+}
+
+.revision-choice-icon.adding {
+  background: #fbf0f4;
+  color: var(--maroon);
+}
+
+.revision-choice-icon.withdrawal {
+  background: #eef6fc;
+  color: var(--blue);
+}
+
+.revision-choice-copy {
+  display: grid;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+
+.revision-choice-copy small {
+  color: var(--maroon);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: .7px;
+  text-transform: uppercase;
+}
+
+.revision-choice-copy strong {
+  font-size: 14px;
+}
+
+.revision-choice-copy > span {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .request-form {
   max-width: 900px;
   margin: auto;
@@ -1537,6 +1620,61 @@ tbody tr:hover {
   color: var(--muted);
   font-size: 11px;
   margin-top: 5px;
+}
+
+.selected-revision-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 13px 15px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+}
+
+.selected-revision-summary strong {
+  font-size: 12px;
+}
+
+.selected-revision-summary span,
+.student-signature-entry > small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.student-signature-entry {
+  margin-top: 16px;
+}
+
+.student-signature-preview {
+  display: grid;
+  place-items: center;
+  min-height: 82px;
+  padding: 10px;
+  border: 1px dashed #cbd0d7;
+  border-radius: 8px;
+  background: #fbfbfc;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.student-signature-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 62px;
+  object-fit: contain;
+}
+
+.student-signature-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 9px 0 6px;
+}
+
+.student-signature-entry > small {
+  display: block;
+  line-height: 1.5;
 }
 
 .form-grid {
@@ -1687,6 +1825,10 @@ tbody tr:hover {
 }
 
 @media (max-width: 600px) {
+  .revision-choice-grid {
+    grid-template-columns: 1fr;
+  }
+
   .form-section {
     grid-template-columns: 1fr;
     padding: 18px;

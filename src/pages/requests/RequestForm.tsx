@@ -1,4 +1,4 @@
-import type { LoadRevisionPermit } from "../../types";
+import type { LoadRevisionPermit, LoadRevisionSubtype } from "../../types";
 
 import type { AuthenticatedUser } from "../../lib/auth";
 
@@ -35,6 +35,7 @@ export function RequestForm({
   cancel,
   submit,
   initialPermit,
+  initialRevisionType,
   initialGenericData,
   isResubmission = false,
   studentProfile,
@@ -43,6 +44,7 @@ export function RequestForm({
   cancel: () => void;
   submit: (submission: RequestSubmission) => void;
   initialPermit?: LoadRevisionPermit;
+  initialRevisionType?: LoadRevisionSubtype;
   isResubmission?: boolean;
   initialGenericData?: ShifterApplicationDetails | LeaveOfAbsenceDetails;
   studentProfile: AuthenticatedUser;
@@ -52,6 +54,7 @@ export function RequestForm({
       <LoadRevisionForm
         cancel={cancel}
         initialData={initialPermit}
+        initialRevisionType={initialRevisionType}
         isResubmission={isResubmission}
         studentProfile={studentProfile}
         submit={(permit) =>

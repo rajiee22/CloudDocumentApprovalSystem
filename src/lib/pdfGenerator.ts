@@ -14,11 +14,11 @@ import {
   clearTempApprovalSignaturesForRequest,
   getTempApprovalSignaturesForRequest,
 } from "./tempApprovalSignatures"
+import { getTempStudentSignature } from "./tempStudentSignatures"
 
 const TEMPLATE_URL = `${import.meta.env.BASE_URL}templates/FM-MSU-IIT-RGTR-008%20Academic%20Load%20Revision%20Permit.pdf`
 const PAGE_HEIGHT = 842
 const INK = rgb(0.08, 0.08, 0.08)
-const MUTED = rgb(0.45, 0.45, 0.45)
 
 type Align = "left" | "center" | "right"
 
@@ -229,48 +229,97 @@ async function embedSignatureImage(pdf: PDFDocument, dataUrl: string) {
     : await pdf.embedJpg(decoded.bytes)
 }
 
-const SIGNATURE_MAX_W = 180
-const SIGNATURE_MAX_H = 65
+const SIGNATURE_MAX_W = 240
+const SIGNATURE_MAX_H = 72
+
+type SignaturePlacement = {
+  /** Left edge of the signature area. */
+  x: number
+  /** Available width for the signature image. */
+  width: number
+  /** PDF-space y coordinate for the bottom of the signature image. */
+  bottom: number
+  /** How much vertical room the image may use above `bottom`. */
+  maxHeight: number
+}
 
 async function drawApprovalSignature(
-  pdf: PDFDocument,
-  page: PDFPage,
-  _font: PDFFont,
+  signaturePdf: PDFDocument,
+  signaturePage: PDFPage,
   approval: PermitApprovalRecord | undefined,
-  x: number,
-  top: number,
-  availableWidth: number,
-  availableHeight: number,
-  _placeholder: string | null = null,
+  placement: SignaturePlacement,
 ): Promise<void> {
-  const isApproved = approval?.status === "Approved"
+  if (approval?.status !== "Approved" || !approval.signatureDataUrl) return
 
-  if (isApproved && approval?.signatureDataUrl) {
-    const image = await embedSignatureImage(pdf, approval.signatureDataUrl)
+  const image = await embedSignatureImage(signaturePdf, approval.signatureDataUrl)
+  if (!image) return
 
-    if (image) {
-      // Target 180x65pt max; clamp to available area to avoid overlap.
-      const boxW = Math.min(availableWidth, SIGNATURE_MAX_W)
-      const boxH = Math.min(availableHeight, SIGNATURE_MAX_H)
-      const scale = Math.min(boxW / image.width, boxH / image.height)
-      const width = image.width * scale
-      const height = image.height * scale
-      const drawX = x + (boxW - width) / 2
-      const drawYTop = top + (boxH - height) / 2
+  const boxW = Math.min(placement.width, SIGNATURE_MAX_W)
+  const boxH = Math.min(placement.maxHeight, SIGNATURE_MAX_H)
+  if (boxW <= 0 || boxH <= 0) return
 
-      page.drawImage(image, {
-        x: drawX,
-        y: PAGE_HEIGHT - (drawYTop + height),
-        width,
-        height,
-      })
-      return
-    }
-  }
+  // Keep the signature's natural proportions; the signature layer lives under
+  // the text, so it no longer needs to be squeezed into a text-free gap.
+  const scale = Math.min(boxW / image.width, boxH / image.height)
+  const width = image.width * scale
+  const height = image.height * scale
 
-  // No signature image available. Do not add status/placeholder text that is
-  // not part of the original template; leave the signature area blank.
-  return
+  signaturePage.drawImage(image, {
+    x: placement.x + (boxW - width) / 2,
+    y: placement.bottom,
+    width,
+    height,
+  })
+}
+
+type SignatureField = {
+  name: string
+  nameX: number
+  nameWidth: number
+  nameAlign?: Align
+  /** Baseline of the printed name in PDF space. */
+  nameBaseline: number
+  nameSize?: number
+  signatureX: number
+  signatureWidth: number
+  /** Lowest PDF-space y the signature image may use. Defaults to just above the name. */
+  signatureBottom?: number
+  /** Highest PDF-space y the signature image may reach. */
+  signatureTop: number
+  approval?: PermitApprovalRecord
+}
+
+/**
+ * Draws the printed name on the text layer and puts the e-signature image on
+ * the signature layer beneath it. Because the text is painted afterwards, a
+ * large signature can overlap labels/names without hiding them.
+ */
+async function drawSignatureField(
+  signaturePdf: PDFDocument,
+  signaturePage: PDFPage,
+  page: PDFPage,
+  font: PDFFont,
+  field: SignatureField,
+): Promise<void> {
+  const nameSize = field.nameSize ?? 7
+  drawText(
+    page,
+    font,
+    field.name,
+    field.nameX,
+    PAGE_HEIGHT - (field.nameBaseline + nameSize),
+    { size: nameSize, maxWidth: field.nameWidth, align: field.nameAlign },
+  )
+
+  const nameTop = field.nameBaseline + nameSize * 0.72
+  const signatureBottom = field.signatureBottom ?? nameTop + 1.2
+
+  await drawApprovalSignature(signaturePdf, signaturePage, field.approval, {
+    x: field.signatureX,
+    width: field.signatureWidth,
+    bottom: signatureBottom,
+    maxHeight: field.signatureTop - signatureBottom,
+  })
 }
 
 function drawSubjectRow(
@@ -282,13 +331,7 @@ function drawSubjectRow(
     course: [number, number]
     title: [number, number]
     units: [number, number]
-    controller?: [number, number]
-    professor?: [number, number]
   },
-  names: {
-    controller?: string
-    professor?: string
-  } = {},
 ): void {
   drawWrapped(
     page,
@@ -317,20 +360,6 @@ function drawSubjectRow(
     maxWidth: columns.units[1] - columns.units[0],
     align: "center",
   })
-
-  if (columns.controller) {
-    drawText(page, font, names.controller, columns.controller[0], top, {
-      size: 8.5,
-      maxWidth: columns.controller[1] - columns.controller[0],
-    })
-  }
-
-  if (columns.professor) {
-    drawText(page, font, names.professor, columns.professor[0], top, {
-      size: 8.5,
-      maxWidth: columns.professor[1] - columns.professor[0],
-    })
-  }
 }
 
 function mergeTempSignatures(
@@ -390,6 +419,9 @@ export async function generatePermitPdf(
   approvals: PermitApprovalRecord[] = [],
   referenceNumber?: string,
 ): Promise<Uint8Array> {
+  const studentSignatureDataUrl = referenceNumber
+    ? getTempStudentSignature(referenceNumber)
+    : undefined
   const tempSignatures = referenceNumber
     ? getTempApprovalSignaturesForRequest(referenceNumber)
     : {}
@@ -399,9 +431,21 @@ export async function generatePermitPdf(
     throw new Error(`Unable to load PDF template (${response.status})`)
   }
 
-  const pdf = await PDFDocument.load(await response.arrayBuffer())
-  const page = pdf.getPage(0)
-  const font = await pdf.embedFont(StandardFonts.Helvetica)
+  // The final page is composed from three layers, bottom to top:
+  //   1. e-signature images, 2. the original template, 3. the typed text.
+  // That keeps template labels and typed names readable even when a signature
+  // is large and extends over them. The template's background is transparent,
+  // so its dark text and rules paint over the signatures instead of hiding
+  // them.
+  const templateDoc = await PDFDocument.load(await response.arrayBuffer())
+  const templatePage = templateDoc.getPage(0)
+
+  const pdf = await PDFDocument.create()
+  const signaturePage = pdf.addPage([595.25, 842])
+
+  const textDoc = await PDFDocument.create()
+  const page = textDoc.addPage([595.25, 842])
+  const font = await textDoc.embedFont(StandardFonts.Helvetica)
 
   const familyName = clean(permit.familyName)
   const givenNames = [permit.givenName, permit.middleName]
@@ -444,6 +488,15 @@ export async function generatePermitPdf(
       ? []
       : permit.add
   const withdrawTops = [270.8, 287.1, 301.6, 315.3, 330.1, 344.4]
+  // Cell bounds from the template PDF (PDF space: y grows upward).
+  const withdrawCells = [
+    { top: 574.17, bottom: 558.42 },
+    { top: 557.92, bottom: 543.9 },
+    { top: 543.4, bottom: 530.15 },
+    { top: 529.65, bottom: 515.4 },
+    { top: 514.9, bottom: 501.15 },
+    { top: 500.65, bottom: 487.4 },
+  ]
 
   // For adding/legacy, Part 4 professor field should still be filled even with no withdraw rows.
   const withdrawRows =
@@ -455,6 +508,7 @@ export async function generatePermitPdf(
 
   for (const [index, row] of withdrawRows.entries()) {
     const top = withdrawTops[index]
+    const cell = withdrawCells[index]
     const controllerApproval = approvalFor(
       approvals,
       `Withdraw Controller ${index + 1}`,
@@ -466,116 +520,85 @@ export async function generatePermitPdf(
 
     const hasSubjectData = Boolean(row.course || row.title || row.units)
     if (hasSubjectData) {
-      drawSubjectRow(
-        page,
-        font,
-        row,
-        top,
-        {
-          course: [67, 141],
-          title: [145, 354],
-          units: [358, 391],
-          controller: [396, 476],
-          professor: [481, 562],
-        },
-        {
-          controller:
-            controllerApproval?.printedName ??
-            signature(permit, `Withdraw Controller ${index + 1}`),
-          professor: rowProfessorApproval?.printedName || professorName,
-        },
-      )
+      drawSubjectRow(page, font, row, top, {
+        course: [67, 141],
+        title: [145, 354],
+        units: [358, 391],
+      })
 
-      await drawApprovalSignature(
-        pdf,
-        page,
-        font,
-        controllerApproval,
-        393,
-        top - 4,
-        86,
-        22,
-      )
-    }
-
-    await drawApprovalSignature(
-      pdf,
-      page,
-      font,
-      rowProfessorApproval ?? (index === 0 ? professorApproval : undefined),
-      478,
-      top - 4,
-      87,
-      22,
-      null,
-    )
-    // Redraw printed names above signature image to preserve readability
-    if (hasSubjectData) {
-      const controllerName =
-        controllerApproval?.printedName ??
-        signature(permit, `Withdraw Controller ${index + 1}`)
-      drawText(page, font, controllerName, 396, top, {
-        size: 7.5,
-        maxWidth: 80,
+      await drawSignatureField(pdf, signaturePage, page, font, {
+        name:
+          controllerApproval?.printedName ??
+          signature(permit, `Withdraw Controller ${index + 1}`),
+        nameX: 396,
+        nameWidth: 80,
+        nameBaseline: cell.bottom + 1.8,
+        nameSize: 7,
+        signatureX: 393.7,
+        signatureWidth: 84.6,
+        signatureBottom: cell.bottom + 1,
+        signatureTop: cell.bottom + 25,
+        approval: controllerApproval,
       })
     }
-    const profName = rowProfessorApproval?.printedName || professorName
-    if (profName) {
-      drawText(page, font, profName, 481, top, {
-        size: 7.5,
-        maxWidth: 81,
+
+    const profApproval =
+      rowProfessorApproval ?? (index === 0 ? professorApproval : undefined)
+    const profName = profApproval?.printedName || professorName
+    if (profName || profApproval?.signatureDataUrl) {
+      await drawSignatureField(pdf, signaturePage, page, font, {
+        name: profName,
+        nameX: 481,
+        nameWidth: 81,
+        nameBaseline: cell.bottom + 1.8,
+        nameSize: 7,
+        signatureX: 479.2,
+        signatureWidth: 84.3,
+        signatureBottom: cell.bottom + 1,
+        signatureTop: cell.bottom + 25,
+        approval: profApproval,
       })
     }
   }
 
   const addTops = [414.6, 428.6, 443.1, 458.1]
+  const addCells = [
+    { top: 430.38, bottom: 416.88 },
+    { top: 416.38, bottom: 402.38 },
+    { top: 401.88, bottom: 387.38 },
+    { top: 386.88, bottom: 373.38 },
+  ]
 
   for (const [index, row] of additionSubjects
     .slice(0, addTops.length)
     .entries()) {
     const top = addTops[index]
+    const cell = addCells[index]
     const controllerApproval = approvalFor(
       approvals,
       `Add Controller ${index + 1}`,
     )
 
-    drawSubjectRow(
-      page,
-      font,
-      row,
-      top,
-      {
-        course: [93, 191],
-        title: [195, 420],
-        units: [424, 457],
-        controller: [461, 562],
-      },
-      {
-        controller:
-          controllerApproval?.printedName ??
-          signature(permit, `Add Controller ${index + 1}`),
-      },
-    )
+    drawSubjectRow(page, font, row, top, {
+      course: [93, 191],
+      title: [195, 420],
+      units: [424, 457],
+    })
 
-    await drawApprovalSignature(
-      pdf,
-      page,
-      font,
-      controllerApproval,
-      458,
-      top - 4,
-      106,
-      22,
-    )
-    drawText(
-      page,
-      font,
-      controllerApproval?.printedName ??
+    await drawSignatureField(pdf, signaturePage, page, font, {
+      name:
+        controllerApproval?.printedName ??
         signature(permit, `Add Controller ${index + 1}`),
-      461,
-      top,
-      { size: 7.5, maxWidth: 101 },
-    )
+      nameX: 461,
+      nameWidth: 101,
+      nameBaseline: cell.bottom + 1.8,
+      nameSize: 7,
+      signatureX: 459.2,
+      signatureWidth: 104.3,
+      signatureBottom: cell.bottom + 1,
+      signatureTop: cell.bottom + 24,
+      approval: controllerApproval,
+    })
   }
 
   const closedColumns: Array<[number, number]> = [
@@ -596,19 +619,18 @@ export async function generatePermitPdf(
       approval?.printedName ??
       signature(permit, `Closed Instructor ${index + 1}`)
 
-    await drawApprovalSignature(
-      pdf,
-      page,
-      font,
+    await drawSignatureField(pdf, signaturePage, page, font, {
+      name,
+      nameX: x + 2,
+      nameWidth: width - x - 4,
+      nameAlign: "center",
+      nameBaseline: 341.1,
+      nameSize: 7,
+      signatureX: x,
+      signatureWidth: width - x,
+      signatureBottom: 341.6,
+      signatureTop: 371.6,
       approval,
-      x,
-      476,
-      width - x,
-      22,
-    )
-    drawText(page, font, name, x, 484, {
-      size: 7.5,
-      maxWidth: width - x - 4,
     })
   }
 
@@ -641,76 +663,95 @@ export async function generatePermitPdf(
     maxWidth: 125,
     align: "center",
   })
+  if (studentSignatureDataUrl) {
+    const image = await embedSignatureImage(pdf, studentSignatureDataUrl)
+    if (image) {
+      const box = { x: 373, y: 233, width: 125, height: 20 }
+      const scale = Math.min(box.width / image.width, box.height / image.height)
+      const width = image.width * scale
+      const height = image.height * scale
+      signaturePage.drawImage(image, {
+        x: box.x + (box.width - width) / 2,
+        y: box.y + (box.height - height) / 2,
+        width,
+        height,
+      })
+    }
+  }
 
+  // Approval block geometry read from the template. Each signer has an
+  // underscored blank line; the printed name sits just above that line and the
+  // e-signature image sits above the name, inside the blank-line column (left
+  // of the Date column, which starts near x = 248).
   const approvalLines = [
     {
       key: "Adviser",
       nameX: 102,
-      nameTop: 640.3,
-      nameWidth: 86,
-      signatureX: 190,
-      signatureTop: 638.5,
-      signatureWidth: 46,
+      nameBaseline: 184.3,
+      nameWidth: 138,
+      signatureX: 101,
+      signatureBottom: 190.9,
+      signatureTop: 224.9,
+      signatureWidth: 140,
       dateX: 274,
-      dateTop: 640.3,
+      dateBaseline: 184.3,
     },
     {
       key: "Chairperson",
       nameX: 123,
-      nameTop: 666.5,
-      nameWidth: 65,
-      signatureX: 190,
-      signatureTop: 664.5,
-      signatureWidth: 46,
+      nameBaseline: 158.05,
+      nameWidth: 116,
+      signatureX: 122,
+      signatureBottom: 164.65,
+      signatureTop: 198.65,
+      signatureWidth: 118,
       dateX: 274,
-      dateTop: 666.5,
+      dateBaseline: 158.05,
     },
     {
       key: "Dean",
-      nameX: 91,
-      nameTop: 693,
-      nameWidth: 95,
-      signatureX: 190,
-      signatureTop: 691,
-      signatureWidth: 46,
+      nameX: 95.5,
+      nameBaseline: 131.55,
+      nameWidth: 143,
+      signatureX: 94.5,
+      signatureBottom: 138.15,
+      signatureTop: 172.15,
+      signatureWidth: 145,
       dateX: 274,
-      dateTop: 693,
+      dateBaseline: 131.55,
     },
     {
       key: "Registrar",
       nameX: 110,
-      nameTop: 731.1,
-      nameWidth: 78,
-      signatureX: 190,
-      signatureTop: 729,
-      signatureWidth: 46,
+      nameBaseline: 93.53,
+      nameWidth: 129,
+      signatureX: 109,
+      signatureBottom: 100.13,
+      signatureTop: 134.13,
+      signatureWidth: 131,
       dateX: 274,
-      dateTop: 731.1,
+      dateBaseline: 93.53,
     },
   ]
 
   for (const line of approvalLines) {
     const approval = approvalFor(approvals, line.key)
 
-    // Place signature above the "Signature over Printed Name" template label.
-    await drawApprovalSignature(
-      pdf,
-      page,
-      font,
+    // Printed name sits on the template line; the e-signature goes above it
+    // and stays inside the signature column (left of the Date column).
+    await drawSignatureField(pdf, signaturePage, page, font, {
+      name: approval?.printedName ?? "",
+      nameX: line.nameX,
+      nameWidth: line.nameWidth,
+      nameAlign: "center",
+      nameBaseline: line.nameBaseline,
+      nameSize: 7.5,
+      signatureX: line.signatureX,
+      signatureWidth: line.signatureWidth,
+      signatureBottom: line.signatureBottom - 10,
+      signatureTop: line.signatureTop - 10,
       approval,
-      line.signatureX - 20,
-      line.nameTop - 14,
-      180,
-      22,
-    )
-    drawText(
-      page,
-      font,
-      approval?.printedName ?? "",
-      line.nameX,
-      line.nameTop,
-      { size: 9, maxWidth: line.nameWidth },
-    )
+    })
 
     if (approval?.status === "Approved" && approval.approvedAt) {
       drawText(
@@ -718,7 +759,7 @@ export async function generatePermitPdf(
         font,
         formatDate(approval.approvedAt),
         line.dateX,
-        line.dateTop,
+        PAGE_HEIGHT - (line.dateBaseline + 9),
         {
           size: 9,
           maxWidth: 69,
@@ -726,6 +767,13 @@ export async function generatePermitPdf(
       )
     }
   }
+
+  // Signatures were drawn directly onto `signaturePage` while the rest of the
+  // content was drawn on the text layer. Paint the template, then the typed
+  // text, over the signatures.
+  const pageBox = { x: 0, y: 0, width: 595.25, height: 842 }
+  signaturePage.drawPage(await pdf.embedPage(templatePage), pageBox)
+  signaturePage.drawPage(await pdf.embedPage(page), pageBox)
 
   return pdf.save()
 }

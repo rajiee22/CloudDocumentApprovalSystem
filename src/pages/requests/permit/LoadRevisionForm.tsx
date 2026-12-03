@@ -6,8 +6,10 @@ import {
   getLoadRevisionSubtypeLabel,
   getLoadRevisionSubtypeWindow,
 } from "../../../lib/permit"
+import { SignatureCaptureDialog } from "../../../components/signatures/SignatureCaptureDialog"
 import { SubjectEditor } from "./SubjectEditor"
 import type { AuthenticatedUser } from "../../../lib/auth"
+import type { LoadRevisionSubtype } from "../../../types"
 import {
   getAcademicOptionsApi,
   getStudentProfileStatus,
@@ -23,12 +25,14 @@ export function LoadRevisionForm({
   cancel,
   submit,
   initialData,
+  initialRevisionType,
   isResubmission = false,
   studentProfile,
 }: {
   cancel: () => void
   submit: (permit: LoadRevisionPermit) => void
   initialData?: LoadRevisionPermit
+  initialRevisionType?: LoadRevisionSubtype
   isResubmission?: boolean
   studentProfile: AuthenticatedUser
 }) {
@@ -37,7 +41,7 @@ export function LoadRevisionForm({
 
     return {
       ...defaultPermit,
-      revisionType: "adding",
+      revisionType: initialRevisionType ?? "adding",
       withdraw: [{ course: "", title: "", units: "", closed: false }],
       add: [{ course: "", title: "", units: "", closed: false }],
       familyName: studentProfile.familyName,
@@ -76,6 +80,7 @@ export function LoadRevisionForm({
     }
   })
   const [confirm, setConfirm] = useState(false)
+  const [signatureDialogOpen, setSignatureDialogOpen] = useState(false)
   const [error, setError] = useState("")
   const profileStatus = getStudentProfileStatus(studentProfile)
   const assignmentsState = useLatestWorkflowAssignments()
@@ -203,6 +208,16 @@ export function LoadRevisionForm({
 
     if (required.some((value) => !String(value).trim())) {
       setError("Complete all fields marked * before continuing.")
+      return
+    }
+
+    if (
+      !data.studentSignatureDataUrl ||
+      !/^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(
+        data.studentSignatureDataUrl,
+      )
+    ) {
+      setError("Provide the student's signature before continuing.")
       return
     }
 
@@ -429,49 +444,56 @@ export function LoadRevisionForm({
               <h3>Revision type</h3>
               <p>Choose whether you are adding or withdrawing subjects.</p>
             </div>
-            <fieldset className="revision-type-options">
-              <legend className="sr-only">Choose revision type</legend>
-              <label
-                className={`revision-type-option ${
-                  data.revisionType === "adding" ? "selected" : ""
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="revisionType"
-                  value="adding"
-                  checked={data.revisionType === "adding"}
-                  onChange={() => set("revisionType", "adding")}
-                />
-                <span>
-                  <strong>Adding of Subjects</strong>
-                  <small>Allowed during Weeks 2–3.</small>
-                </span>
-              </label>
-              <label
-                className={`revision-type-option ${
-                  data.revisionType === "withdrawal" ||
-                  data.revisionType === "withdraw_all"
-                    ? "selected"
-                    : ""
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="revisionType"
-                  value="withdrawal"
-                  checked={
+            {initialRevisionType ? (
+              <div className="selected-revision-summary">
+                <strong>{getLoadRevisionSubtypeLabel(data.revisionType)}</strong>
+                <span>{getLoadRevisionSubtypeWindow(data.revisionType)}</span>
+              </div>
+            ) : (
+              <fieldset className="revision-type-options">
+                <legend className="sr-only">Choose revision type</legend>
+                <label
+                  className={`revision-type-option ${
+                    data.revisionType === "adding" ? "selected" : ""
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="revisionType"
+                    value="adding"
+                    checked={data.revisionType === "adding"}
+                    onChange={() => set("revisionType", "adding")}
+                  />
+                  <span>
+                    <strong>Adding of Subjects</strong>
+                    <small>Allowed during Weeks 2–3.</small>
+                  </span>
+                </label>
+                <label
+                  className={`revision-type-option ${
                     data.revisionType === "withdrawal" ||
                     data.revisionType === "withdraw_all"
-                  }
-                  onChange={() => set("revisionType", "withdrawal")}
-                />
-                <span>
-                  <strong>Withdrawal of Subjects</strong>
-                  <small>Allowed until Midterms.</small>
-                </span>
-              </label>
-            </fieldset>
+                      ? "selected"
+                      : ""
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="revisionType"
+                    value="withdrawal"
+                    checked={
+                      data.revisionType === "withdrawal" ||
+                      data.revisionType === "withdraw_all"
+                    }
+                    onChange={() => set("revisionType", "withdrawal")}
+                  />
+                  <span>
+                    <strong>Withdrawal of Subjects</strong>
+                    <small>Allowed until Midterms.</small>
+                  </span>
+                </label>
+              </fieldset>
+            )}
             {data.revisionType === "legacy" && (
               <div className="revision-legacy-notice" role="status">
                 This request uses the previous combined format. Both subject
@@ -593,7 +615,9 @@ export function LoadRevisionForm({
               <h3>Reason for load revision</h3>
               <p>
                 Select all applicable reasons and provide your printed name for
-                the student signature area.
+                the student signature area. The student's signature is
+                mandatory and is held temporarily while the permit PDF is
+                generated.
               </p>
             </div>
             <div className="reason-checks">
@@ -628,6 +652,40 @@ export function LoadRevisionForm({
                 onChange={(e) => set("studentSignature", e.target.value)}
               />
             </Field>
+            <div className="student-signature-entry">
+              <div className="student-signature-preview">
+                {data.studentSignatureDataUrl ? (
+                  <img
+                    src={data.studentSignatureDataUrl}
+                    alt="Temporary student signature preview"
+                  />
+                ) : (
+                  <span>No student signature provided</span>
+                )}
+              </div>
+              <div className="student-signature-actions">
+                <Button
+                  variant="secondary"
+                  onClick={() => setSignatureDialogOpen(true)}
+                >
+                  {data.studentSignatureDataUrl
+                    ? "Replace student signature"
+                    : "Provide student signature"}
+                </Button>
+                {data.studentSignatureDataUrl && (
+                  <Button
+                    variant="ghost"
+                    onClick={() => set("studentSignatureDataUrl", null)}
+                  >
+                    Remove signature
+                  </Button>
+                )}
+              </div>
+              <small>
+                Draw or upload your own signature. It is not saved to your
+                profile or sent to the server.
+              </small>
+            </div>
           </div>
         </section>
         <section className="form-section approval-readonly">
@@ -735,6 +793,19 @@ export function LoadRevisionForm({
             </Button>
           </div>
         </Modal>
+      )}
+      {signatureDialogOpen && (
+        <SignatureCaptureDialog
+          subject="Student's signature"
+          title="Student signature required"
+          description="Provide the student's signature for Part 7. It will be held in memory only while this permit is submitted and its PDF is generated."
+          confirmLabel="Use student signature"
+          onClose={() => setSignatureDialogOpen(false)}
+          onConfirm={async (signatureDataUrl) => {
+            set("studentSignatureDataUrl", signatureDataUrl)
+            return true
+          }}
+        />
       )}
     </>
   )

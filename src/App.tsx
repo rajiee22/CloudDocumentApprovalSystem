@@ -29,9 +29,17 @@ import type {
   RequestItem,
   Status,
   LoadRevisionPermit,
+  LoadRevisionSubtype,
   RequestFilter,
 } from "./types"
 import type { RequestSubmission } from "./pages/requests/RequestForm"
+import { isLoadRevision } from "./data/initialData"
+import { generatePermitPdf } from "./lib/pdfGenerator"
+import {
+  clearAllTempStudentSignatures,
+  clearTempStudentSignature,
+  setTempStudentSignature,
+} from "./lib/tempStudentSignatures"
 
 import { Shell } from "./components/layout/AppShell"
 import { Feedback, Info } from "./components/ui"
@@ -46,6 +54,7 @@ import {
   Detail,
   NewRequest,
   RequestForm,
+  LoadRevisionChooser,
   RequestsPage,
   SubmissionSuccess,
 } from "./pages/requests/RequestPages"
@@ -54,6 +63,33 @@ import { ReviewPage } from "./pages/review/ReviewPage"
 
 import { NotificationsPage } from "./pages/account/AccountPages"
 import { SettingsPage } from "./pages/account/SettingsPage"
+
+function removeTemporaryStudentSignature(
+  permit: LoadRevisionPermit,
+): LoadRevisionPermit {
+  const { studentSignatureDataUrl: _temporarySignature, ...submission } = permit
+  return submission
+}
+
+async function createSignedPermitPdfUrl(
+  permit: LoadRevisionPermit,
+  referenceNumber: string,
+): Promise<string> {
+  const signature = permit.studentSignatureDataUrl
+  if (!signature) {
+    throw new Error("The student's signature is required to generate the PDF.")
+  }
+
+  setTempStudentSignature(referenceNumber, signature)
+  try {
+    const bytes = await generatePermitPdf(permit, [], referenceNumber)
+    return URL.createObjectURL(
+      new Blob([new Uint8Array(bytes)], { type: "application/pdf" }),
+    )
+  } finally {
+    clearTempStudentSignature(referenceNumber)
+  }
+}
 
 function normalizeRequestStatus(status: string): Status {
   const validStatuses: Status[] = [
@@ -79,6 +115,8 @@ export default function App() {
   const [page, setPage] = useState<Page>("login")
   const [requestFilter, setRequestFilter] = useState<RequestFilter>("All")
   const [selectedType, setSelectedType] = useState("Load Revision Form")
+  const [selectedRevision, setSelectedRevision] =
+    useState<LoadRevisionSubtype | null>(null)
 
   const [selectedRequest, setSelectedRequest] = useState<RequestItem | null>(
     null,
@@ -87,6 +125,7 @@ export default function App() {
   const [requests, setRequests] = useState<RequestItem[]>([])
   const [queue, setQueue] = useState<RequestItem[]>([])
   const [submitted, setSubmitted] = useState<RequestItem | null>(null)
+  const [submittedPdfUrl, setSubmittedPdfUrl] = useState<string | null>(null)
 
   const [editingReferenceNumber, setEditingReferenceNumber] =
     useState<string | null>(null)
@@ -110,6 +149,11 @@ export default function App() {
 
     return () => window.clearTimeout(timer)
   }, [feedback])
+
+  useEffect(() => {
+    if (!submittedPdfUrl) return
+    return () => URL.revokeObjectURL(submittedPdfUrl)
+  }, [submittedPdfUrl])
 
   // Restore an existing authenticated session when the app starts.
   useEffect(() => {
@@ -248,6 +292,7 @@ export default function App() {
 
     setUser(authenticatedUser)
     setSubmitted(null)
+    setSubmittedPdfUrl(null)
     setSelectedRequest(null)
     setPage("dashboard")
   }
@@ -256,8 +301,10 @@ export default function App() {
     try {
       await logoutApi()
 
+      clearAllTempStudentSignatures()
       setUser(null)
       setSubmitted(null)
+      setSubmittedPdfUrl(null)
       setSelectedRequest(null)
       setRequests([])
       setQueue([])
@@ -342,11 +389,22 @@ export default function App() {
 
   async function submitRequest(submission: RequestSubmission) {
     if (!user) return
+    if (
+      submission.kind === "loadRevision" &&
+      !submission.permit.studentSignatureDataUrl
+    ) {
+      setFeedback({
+        tone: "error",
+        message: "Provide the student's signature before submitting the permit.",
+      })
+      return
+    }
 
     if (editingReferenceNumber) {
       try {
         let result: Awaited<ReturnType<typeof resubmitLoadRevisionRequestApi>>
-
+        let signedPdfUrl: string | null = null
+        let pdfGenerationError: string | null = null
         let nextRequest: RequestItem
 
         if (submission.kind === "loadRevision") {
@@ -355,6 +413,20 @@ export default function App() {
             submission.permit,
           )
 
+          try {
+            signedPdfUrl = await createSignedPermitPdfUrl(
+              submission.permit,
+              result.referenceNumber,
+            )
+          } catch (error) {
+            pdfGenerationError =
+              error instanceof Error ? error.message : "PDF generation failed."
+            console.error(
+              "Permit resubmission succeeded, but its signed PDF could not be generated:",
+              error,
+            )
+          }
+
           nextRequest = {
             id: result.referenceNumber,
             type: "Academic Load Revision Permit",
@@ -362,7 +434,7 @@ export default function App() {
             date: new Date().toLocaleDateString(),
             stage: "Awaiting review",
             status: "Pending",
-            permit: submission.permit,
+            permit: removeTemporaryStudentSignature(submission.permit),
           }
         } else if (submission.kind === "shifter") {
           const shifterResult = await resubmitShifterApplicationRequestApi(
@@ -426,11 +498,19 @@ export default function App() {
         }
 
         setSelectedRequest(nextRequest)
+        setSubmittedPdfUrl(signedPdfUrl)
         setSubmitted(nextRequest)
-        setFeedback({
-          tone: "success",
-          message: "Changes submitted. The approval workflow has restarted.",
-        })
+        setFeedback(
+          pdfGenerationError
+            ? {
+                tone: "error",
+                message: `Changes were submitted, but the signed PDF could not be generated: ${pdfGenerationError}`,
+              }
+            : {
+                tone: "success",
+                message: "Changes submitted. The approval workflow has restarted.",
+              },
+        )
       } catch (error) {
         console.error("Request resubmission failed:", error)
 
@@ -448,10 +528,25 @@ export default function App() {
 
     try {
       let nextRequest: RequestItem
+      let signedPdfUrl: string | null = null
+      let pdfGenerationError: string | null = null
 
       if (submission.kind === "loadRevision") {
-        const permit = submission.permit
-        const result = await submitLoadRevisionApi(permit)
+        const result = await submitLoadRevisionApi(submission.permit)
+
+        try {
+          signedPdfUrl = await createSignedPermitPdfUrl(
+            submission.permit,
+            result.referenceNumber,
+          )
+        } catch (error) {
+          pdfGenerationError =
+            error instanceof Error ? error.message : "PDF generation failed."
+          console.error(
+            "Permit submission succeeded, but its signed PDF could not be generated:",
+            error,
+          )
+        }
 
         nextRequest = {
           id: result.referenceNumber,
@@ -460,7 +555,7 @@ export default function App() {
           date: new Date(result.submittedAt).toLocaleDateString(),
           stage: "Awaiting review",
           status: "Pending",
-          permit,
+          permit: removeTemporaryStudentSignature(submission.permit),
         }
       } else if (submission.kind === "shifter") {
         const result = await submitShifterApplicationApi(submission.data)
@@ -515,12 +610,20 @@ export default function App() {
         ])
       }
 
+      setSubmittedPdfUrl(signedPdfUrl)
       setSubmitted(nextRequest)
-      setFeedback({
-        tone: "success",
-        message:
-          "Document submitted. The first designated approver has been assigned.",
-      })
+      setFeedback(
+        pdfGenerationError
+          ? {
+              tone: "error",
+              message: `The permit was submitted, but its signed PDF could not be generated: ${pdfGenerationError}`,
+            }
+          : {
+              tone: "success",
+              message:
+                "Document submitted. The first designated approver has been assigned.",
+            },
+      )
     } catch (error) {
       console.error("Request submission failed:", error)
 
@@ -636,6 +739,7 @@ export default function App() {
           page="requests"
           navigate={(nextPage) => {
             setSubmitted(null)
+            setSubmittedPdfUrl(null)
             setPage(nextPage)
           }}
           onLogout={logout}
@@ -644,9 +748,11 @@ export default function App() {
         >
           <SubmissionSuccess
             request={submitted}
+            signedPdfUrl={submittedPdfUrl}
             done={() => {
               setSelectedRequest(submitted)
               setSubmitted(null)
+              setSubmittedPdfUrl(null)
               setPage("detail")
             }}
           />
@@ -665,6 +771,11 @@ export default function App() {
   if (page === "new") {
     title = "New document request"
     subtitle = "Choose a form to begin your submission."
+  }
+
+  if (page === "revisionChooser") {
+    title = "Load Revision Permit"
+    subtitle = "Choose whether you are adding or withdrawing subjects."
   }
 
   if (page === "form") {
@@ -749,6 +860,24 @@ export default function App() {
           <NewRequest
             select={(type) => {
               setSelectedType(type)
+              setSelectedRevision(null)
+              setPage(
+                isLoadRevision(type) && !editingReferenceNumber
+                  ? "revisionChooser"
+                  : "form",
+              )
+            }}
+          />
+        )}
+
+        {page === "revisionChooser" && (
+          <LoadRevisionChooser
+            cancel={() => {
+              setSelectedRevision(null)
+              setPage("new")
+            }}
+            onSelect={(revisionType) => {
+              setSelectedRevision(revisionType)
               setPage("form")
             }}
           />
@@ -759,11 +888,16 @@ export default function App() {
             type={selectedType}
             studentProfile={user}
             initialPermit={editingPermit ?? undefined}
+            initialRevisionType={
+              editingReferenceNumber ? undefined : selectedRevision ?? undefined
+            }
             initialGenericData={editingGenericData ?? undefined}
             isResubmission={Boolean(editingReferenceNumber)}
             cancel={() => {
               if (editingReferenceNumber) {
                 setPage("detail")
+              } else if (isLoadRevision(selectedType)) {
+                setPage("revisionChooser")
               } else {
                 setPage("new")
               }

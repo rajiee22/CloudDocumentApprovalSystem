@@ -1,7 +1,7 @@
 export type AppRole = "STUDENT" | "PROFESSOR" | "ADVISER" | "CHAIRPERSON" | "DEAN" | "REGISTRAR" | "ADMIN" | "WITHDRAW_CONTROLLER" | "WITHDRAW_PROFESSOR" | "ADD_CONTROLLER" | "CLOSED_SUBJECT_INSTRUCTOR"
 
 export type Role = "student" | "approver"
-export type Page = "login" | "dashboard" | "new" | "form" | "requests" | "processed" | "detail" | "review" | "notifications" | "settings"
+export type Page = "login" | "dashboard" | "new" | "revisionChooser" | "form" | "requests" | "processed" | "detail" | "review" | "notifications" | "settings"
 export type Status = "Pending" | "Approved" | "Rejected" | "Returned for Revision" | "Completed"
 export type RequestFilter = "All" | Status | "Returned / Rejected"
 export type LoadRevisionSubtype =
@@ -50,7 +50,13 @@ export type LoadRevisionPermit = {
   conflict: boolean
   dissolved: boolean
   otherReason: string
+  /** Printed name shown under the Part 7 signature. */
   studentSignature: string
+  /**
+   * Temporary student e-signature image. Kept only in memory for the current
+   * submission/PDF-generation flow; never sent to the backend.
+   */
+  studentSignatureDataUrl?: string | null
   signatures: Record<string, string>
 }
 
