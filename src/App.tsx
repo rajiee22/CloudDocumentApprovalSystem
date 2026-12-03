@@ -34,7 +34,12 @@ import type {
 } from "./types"
 import type { RequestSubmission } from "./pages/requests/RequestForm"
 import { isLoadRevision } from "./data/initialData"
+import {
+  generateLeaveOfAbsencePdf,
+  generateShifterApplicationPdf,
+} from "./lib/applicationFormPdf"
 import { generatePermitPdf } from "./lib/pdfGenerator"
+import type { ShifterApplicationFormData } from "./lib/applicationForms"
 import {
   clearAllTempStudentSignatures,
   clearTempStudentSignature,
@@ -108,6 +113,24 @@ function normalizeRequestStatus(status: string): Status {
   return status as Status
 }
 
+function createPdfUrl(bytes: Uint8Array): string {
+  return URL.createObjectURL(
+    new Blob([new Uint8Array(bytes)], { type: "application/pdf" }),
+  )
+}
+
+function getIntendedProgram(data: ShifterApplicationFormData): string {
+  return [
+    data.intendedCourse,
+    data.intendedMajor,
+    data.intendedYearLevel,
+    data.intendedCollege,
+  ]
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .join(" / ")
+}
+
 export default function App() {
   const [user, setUser] = useState<AuthenticatedUser | null>(null)
   const [authLoading, setAuthLoading] = useState(true)
@@ -126,6 +149,12 @@ export default function App() {
   const [queue, setQueue] = useState<RequestItem[]>([])
   const [submitted, setSubmitted] = useState<RequestItem | null>(null)
   const [submittedPdfUrl, setSubmittedPdfUrl] = useState<string | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (submittedPdfUrl) URL.revokeObjectURL(submittedPdfUrl)
+    }
+  }, [submittedPdfUrl])
 
   const [editingReferenceNumber, setEditingReferenceNumber] =
     useState<string | null>(null)
@@ -399,6 +428,16 @@ export default function App() {
       })
       return
     }
+    if (
+      submission.kind !== "loadRevision" &&
+      !submission.data.studentSignatureDataUrl
+    ) {
+      setFeedback({
+        tone: "error",
+        message: "Provide the student's signature before submitting the form.",
+      })
+      return
+    }
 
     if (editingReferenceNumber) {
       try {
@@ -437,10 +476,15 @@ export default function App() {
             permit: removeTemporaryStudentSignature(submission.permit),
           }
         } else if (submission.kind === "shifter") {
+          const pdfBytes = await generateShifterApplicationPdf(submission.data)
           const shifterResult = await resubmitShifterApplicationRequestApi(
             editingReferenceNumber,
-            submission.data,
+            {
+              intendedProgram: getIntendedProgram(submission.data),
+              reason: submission.data.reasonForShifting,
+            },
           )
+          signedPdfUrl = createPdfUrl(pdfBytes)
 
           nextRequest = {
             id: shifterResult.referenceNumber,
@@ -449,13 +493,19 @@ export default function App() {
             date: new Date().toLocaleDateString(),
             stage: "Awaiting review",
             status: "Pending",
-            reason: submission.data.reason,
+            reason: submission.data.reasonForShifting,
           }
         } else {
+          const pdfBytes = await generateLeaveOfAbsencePdf(submission.data)
           const leaveResult = await resubmitLeaveOfAbsenceRequestApi(
             editingReferenceNumber,
-            submission.data,
+            {
+              currentAcademicYear: submission.data.lastAttendedAcademicYear,
+              semester: submission.data.lastAttendedSemester,
+              reason: submission.data.reason,
+            },
           )
+          signedPdfUrl = createPdfUrl(pdfBytes)
 
           nextRequest = {
             id: leaveResult.referenceNumber,
@@ -558,7 +608,12 @@ export default function App() {
           permit: removeTemporaryStudentSignature(submission.permit),
         }
       } else if (submission.kind === "shifter") {
-        const result = await submitShifterApplicationApi(submission.data)
+        const pdfBytes = await generateShifterApplicationPdf(submission.data)
+        const result = await submitShifterApplicationApi({
+          intendedProgram: getIntendedProgram(submission.data),
+          reason: submission.data.reasonForShifting,
+        })
+        signedPdfUrl = createPdfUrl(pdfBytes)
 
         nextRequest = {
           id: result.referenceNumber,
@@ -567,10 +622,16 @@ export default function App() {
           date: new Date(result.submittedAt).toLocaleDateString(),
           stage: "Awaiting review",
           status: "Pending",
-          reason: submission.data.reason,
+          reason: submission.data.reasonForShifting,
         }
       } else {
-        const result = await submitLeaveOfAbsenceApi(submission.data)
+        const pdfBytes = await generateLeaveOfAbsencePdf(submission.data)
+        const result = await submitLeaveOfAbsenceApi({
+          currentAcademicYear: submission.data.lastAttendedAcademicYear,
+          semester: submission.data.lastAttendedSemester,
+          reason: submission.data.reason,
+        })
+        signedPdfUrl = createPdfUrl(pdfBytes)
 
         nextRequest = {
           id: result.referenceNumber,

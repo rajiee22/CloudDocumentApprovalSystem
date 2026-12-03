@@ -165,6 +165,18 @@ export function GenericReviewPage({
 
       <div className="review-grid">
         <section className="document-preview">
+          {["SHIFT_APPLICATION", "LEAVE_ABSENCE"].includes(
+            requestDetails?.documentCode ?? "",
+          ) && (
+            <div className="application-form-warning review-form-warning" role="note">
+              <strong>Full application copy is not available in this review.</strong>
+              <span>
+                The request service stores only legacy summary fields, not the
+                complete official form or the student's signature. Review the
+                stored request details before approving.
+              </span>
+            </div>
+          )}
           <div className="preview-bar">
             <span>Document preview</span>
 

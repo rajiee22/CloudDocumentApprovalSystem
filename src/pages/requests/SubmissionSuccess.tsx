@@ -10,6 +10,10 @@ export function SubmissionSuccess({
   signedPdfUrl?: string | null;
   done: () => void;
 }) {
+  const isOfficialApplication =
+    request.type === "Shifter's Application Form" ||
+    request.type === "Leave of Absence Form"
+
   return (
     <div className="success-page">
       <div className="success-ring">
@@ -41,6 +45,16 @@ export function SubmissionSuccess({
           <b>{request.date}</b>
         </div>
       </div>
+      {isOfficialApplication && (
+        <div className="application-form-warning success-form-warning" role="note">
+          <strong>Keep your completed PDF.</strong>
+          <span>
+            The existing request service does not retain all official-form
+            fields or the student signature. This copy is generated for this
+            submission and is not available for later regeneration.
+          </span>
+        </div>
+      )}
       <div className="success-actions">
         {signedPdfUrl && (
           <a
@@ -49,7 +63,11 @@ export function SubmissionSuccess({
             download={`${request.id}.pdf`}
           >
             <Icon name="download" size={17} />
-            <span>Download signed permit PDF</span>
+            <span>
+              {isOfficialApplication
+                ? "Download completed official form PDF"
+                : "Download signed permit PDF"}
+            </span>
           </a>
         )}
         <Button onClick={done}>Track my request</Button>

@@ -1612,6 +1612,10 @@ tbody tr:hover {
   font-weight: 750;
 }
 
+.section-number-empty {
+  visibility: hidden;
+}
+
 .section-title {
   margin-bottom: 20px;
 }
@@ -1749,6 +1753,104 @@ tbody tr:hover {
   margin-top: 1px;
 }
 
+.official-application-form .form-field-full {
+  grid-column: 1 / -1;
+}
+
+.previous-shift-grid {
+  grid-template-columns: 1fr;
+  margin-top: 16px;
+}
+
+.previous-shift-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.previous-shift-row > strong {
+  grid-column: 1 / -1;
+  font-size: 11px;
+}
+
+.student-application-signature {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(180px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.student-application-signature .field-label {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.student-application-signature .field-label em {
+  color: var(--red);
+  font-style: normal;
+  margin-left: 3px;
+}
+
+.student-signature-preview.signature-empty {
+  min-height: 82px;
+}
+
+.student-application-signature > div > small {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.university-approval-section {
+  background: #fbfbfc;
+}
+
+.approval-field-list {
+  display: grid;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.approval-field-list strong {
+  margin-top: 4px;
+  color: var(--ink);
+}
+
+.application-form-warning {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 14px 0;
+  padding: 13px 15px;
+  border: 1px solid #e8c882;
+  border-radius: 9px;
+  background: var(--amber-soft);
+  color: #694411;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.application-form-warning strong {
+  font-size: 12px;
+}
+
+.success-form-warning {
+  max-width: 500px;
+  margin: 0 auto 18px;
+}
+
+.review-form-warning {
+  margin: 0 0 14px;
+}
+
 .assignment-preview {
   margin-top: 16px;
   border: 1px solid var(--line);
@@ -1839,6 +1941,18 @@ tbody tr:hover {
   }
 
   .assignment-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .previous-shift-row {
+    grid-template-columns: 1fr;
+  }
+
+  .previous-shift-row > strong {
+    grid-column: 1;
+  }
+
+  .student-application-signature {
     grid-template-columns: 1fr;
   }
 

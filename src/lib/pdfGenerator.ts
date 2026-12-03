@@ -165,7 +165,7 @@ function dataUrlToBytes(dataUrl: string): { type: "png" | "jpeg"; bytes: Uint8Ar
   return { type: match[1] as "png" | "jpeg", bytes }
 }
 
-async function trimSignatureDataUrl(dataUrl: string): Promise<string> {
+export async function trimSignatureDataUrl(dataUrl: string): Promise<string> {
   if (typeof document === "undefined") return dataUrl
   const decoded = dataUrlToBytes(dataUrl)
   if (!decoded) return dataUrl

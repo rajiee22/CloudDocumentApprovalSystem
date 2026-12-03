@@ -199,13 +199,15 @@ export function Field({
   label,
   required = false,
   children,
+  className = "",
 }: {
   label: string;
   required?: boolean;
   children: ReactNode;
+  className?: string;
 }) {
   return (
-    <label className="field">
+    <label className={`field ${className}`.trim()}>
       <span>
         {label}
         {required && <em>*</em>}

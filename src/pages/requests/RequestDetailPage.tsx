@@ -439,6 +439,20 @@ export function Detail({
 
       {downloadError && <p className="error-text">{downloadError}</p>}
 
+      {details &&
+        ["SHIFT_APPLICATION", "LEAVE_ABSENCE"].includes(
+          details.documentCode,
+        ) && (
+          <div className="application-form-warning" role="note">
+            <strong>Later PDF regeneration is unavailable.</strong>
+            <span>
+              The request service does not retain every official-form field or
+              the student signature. Keep the completed PDF downloaded from the
+              submission confirmation.
+            </span>
+          </div>
+        )}
+
       {loading && (
         <section className="card">
           <p>Loading request details...</p>

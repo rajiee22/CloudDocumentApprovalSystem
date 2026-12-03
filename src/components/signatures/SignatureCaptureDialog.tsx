@@ -55,11 +55,16 @@ async function imageHasVisibleInk(dataUrl: string): Promise<boolean> {
   canvas.width = width
   canvas.height = height
   const context = canvas.getContext("2d", { willReadFrequently: true })
-  if (!context) return true
+  if (!context) return false
 
   context.clearRect(0, 0, width, height)
   context.drawImage(image, 0, 0, width, height)
   const { data } = context.getImageData(0, 0, width, height)
+  let visiblePixels = 0
+  let minX = width
+  let minY = height
+  let maxX = -1
+  let maxY = -1
 
   for (let index = 0; index < data.length; index += 4) {
     const alpha = data[index + 3]
@@ -68,10 +73,58 @@ async function imageHasVisibleInk(dataUrl: string): Promise<boolean> {
     const red = data[index]
     const green = data[index + 1]
     const blue = data[index + 2]
-    if (red < 245 || green < 245 || blue < 245) return true
+    if (red < 245 || green < 245 || blue < 245) {
+      const pixel = index / 4
+      const x = pixel % width
+      const y = Math.floor(pixel / width)
+      visiblePixels += 1
+      minX = Math.min(minX, x)
+      minY = Math.min(minY, y)
+      maxX = Math.max(maxX, x)
+      maxY = Math.max(maxY, y)
+    }
   }
 
-  return false
+  return (
+    visiblePixels >= 20 &&
+    maxX - minX >= 18 &&
+    maxY - minY >= 4
+  )
+}
+
+function canvasHasSignature(canvas: HTMLCanvasElement): boolean {
+  const context = canvas.getContext("2d", { willReadFrequently: true })
+  if (!context) return false
+
+  const { data, width, height } = context.getImageData(
+    0,
+    0,
+    canvas.width,
+    canvas.height,
+  )
+  let visiblePixels = 0
+  let minX = width
+  let minY = height
+  let maxX = -1
+  let maxY = -1
+
+  for (let index = 0; index < data.length; index += 4) {
+    if (data[index + 3] < 20) continue
+    const pixel = index / 4
+    const x = pixel % width
+    const y = Math.floor(pixel / width)
+    visiblePixels += 1
+    minX = Math.min(minX, x)
+    minY = Math.min(minY, y)
+    maxX = Math.max(maxX, x)
+    maxY = Math.max(maxY, y)
+  }
+
+  return (
+    visiblePixels >= 80 &&
+    maxX - minX >= 40 &&
+    maxY - minY >= 8
+  )
 }
 
 export function SignatureCaptureDialog({
@@ -274,6 +327,11 @@ export function SignatureCaptureDialog({
     setError("")
 
     try {
+      if (!canvasHasSignature(canvas)) {
+        setError("Draw a complete signature, not a dot or short mark.")
+        return
+      }
+
       const blob = await new Promise<Blob | null>((resolve) => {
         canvas.toBlob(resolve, "image/png")
       })

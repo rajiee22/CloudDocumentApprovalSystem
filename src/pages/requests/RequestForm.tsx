@@ -3,14 +3,13 @@ import type { LoadRevisionPermit, LoadRevisionSubtype } from "../../types";
 import type { AuthenticatedUser } from "../../lib/auth";
 
 import type {
-  ShifterApplicationSubmission,
-  LeaveOfAbsenceSubmission,
-} from "../../lib/auth";
-
-import type {
   ShifterApplicationDetails,
   LeaveOfAbsenceDetails,
 } from "../../lib/requests";
+import type {
+  ShifterApplicationFormData,
+  LeaveOfAbsenceFormData,
+} from "../../lib/applicationForms";
 
 import { isLoadRevision } from "../../data/initialData";
 import { LoadRevisionForm } from "./permit/LoadRevisionForm";
@@ -23,11 +22,11 @@ export type RequestSubmission =
     }
   | {
       kind: "shifter";
-      data: ShifterApplicationSubmission;
+      data: ShifterApplicationFormData;
     }
   | {
       kind: "leaveOfAbsence";
-      data: LeaveOfAbsenceSubmission;
+      data: LeaveOfAbsenceFormData;
     };
 
 export function RequestForm({
@@ -69,26 +68,13 @@ export function RequestForm({
 
   return (
     <GenericRequestForm
+      key={type}
       type={type}
       initialData={initialGenericData}
       isResubmission={isResubmission}
       studentProfile={studentProfile}
       cancel={cancel}
-      submit={(data) => {
-        if (!data) return;
-
-        if ("intendedProgram" in data) {
-          submit({
-            kind: "shifter",
-            data,
-          });
-        } else if ("currentAcademicYear" in data) {
-          submit({
-            kind: "leaveOfAbsence",
-            data,
-          });
-        }
-      }}
+      submit={submit}
     />
   );
 }
